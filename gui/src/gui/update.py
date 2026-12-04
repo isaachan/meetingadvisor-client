@@ -36,24 +36,19 @@ def decide(manifest, current_version, *, server_min_supported=None,
            platform_name=None, machine=None):
     """Choose the update action for ``current_version``.
 
-    Priority: server 426 ``min_supported`` > manifest ``min_supported`` >
-    manifest ``version``. Unparseable versions compare as "no update", and the
-    manifest asset is only offered when it is new enough for the requirement.
+    The server's 426 ``min_supported`` is the only forced-upgrade source; the
+    manifest only drives recommended upgrades via its ``version``. Unparseable
+    versions compare as "no update", and the manifest asset is only offered
+    when it is new enough for the requirement.
     """
     current = parse(current_version)
     if current is None:
         return {'kind': KIND_NONE}
     manifest = manifest if isinstance(manifest, dict) else {}
     manifest_version = manifest.get('version')
-    manifest_min = manifest.get('min_supported')
 
-    requirements = []
-    for value in (server_min_supported, manifest_min):
-        parts = parse(value)
-        if parts is not None and parts > current:
-            requirements.append(parts)
-    if requirements:
-        required = max(requirements)
+    required = parse(server_min_supported)
+    if required is not None and required > current:
         asset = asset_for(manifest, platform_name=platform_name, machine=machine)
         target = manifest_version
         if parse(manifest_version) is None or compare(manifest_version, _format(required)) == -1:
@@ -64,7 +59,7 @@ def decide(manifest, current_version, *, server_min_supported=None,
 
     if is_newer(manifest_version, current_version):
         return {'kind': KIND_RECOMMENDED, 'version': manifest_version,
-                'min_supported': manifest_min,
+                'min_supported': None,
                 'asset': asset_for(manifest, platform_name=platform_name,
                                    machine=machine),
                 'notes_url': manifest.get('notes_url')}

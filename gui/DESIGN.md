@@ -30,7 +30,7 @@ GUI 客户端 = recorder 的图形分发形态：**同样的采集与上行能�
 | D7 | 关窗语义 | 采集中关窗 = 隐藏窗口继续采集（Dock 图标恢复）；无采集关窗 = 退出；Cmd-Q 采集中 = 确认「停止采集并退出？」→ 干净收尾后退出 |
 | D8 | 托盘/常驻形态 | v1.1 做：定位为后台常驻程序，最小化＝收进托盘（macOS 为菜单栏图标），不占任务栏/程序坞；图标颜色反映状态，单击恢复窗口，右键菜单含打开/连接·断开/设置/退出；关闭与退出沿用 D7。详见 §6.5 |
 | D9 | 命名 | 目录与 Python 包名于 2026-11-23 由 `macos-gui`/`macos_gui` 统一更名为 `gui`/`gui`（跨平台形态）。2026-11-24 将 `windows-gui/` 合并进 `gui/`：平台构建脚本在 `gui/macos/`、`gui/windows/`，平台差异集中在 `src/gui/platforms/`；共用 `gui/launcher.py` |
-| D10 | 升级（2026-12-04） | 服务端用 `[tool.gui.release] min_supported` 对 `/gui/*` 做硬门（426 `upgrade_required`）；客户端启动后、每 4 小时与托盘手动检查 GitHub `latest.json`，推荐升级可稍后，强制升级模态不可关闭；下载/校验/替换在专用线程与安装器中完成，退出前交接（§6.6） |
+| D10 | 升级（2026-12-04，2026-12-05 调整） | 服务端以 `--gui-min-supported` / `GUI_MIN_SUPPORTED` 对 `/gui/*` 做硬门（426 `upgrade_required`）；客户端启动后、每 4 小时与托盘手动检查 GitHub `latest.json`，推荐升级可稍后，强制升级模态不可关闭；`latest.json` 不含 `min_supported`；下载/校验/替换在专用线程与安装器中完成，退出前交接（§6.6） |
 
 ## 3. 架构
 
@@ -187,7 +187,7 @@ boot → 无 device_token：链接登录 → 单会话主页
 ### 6.6 版本检查与升级（2026-12-04 增补，v1.2）
 
 - **检查**：frozen 形态启动 3 秒后检查一次，此后每 4 小时；托盘「检查更新」随时可触发。开发形态（`python -m gui`）不自动检查。检查读取 GitHub Release 的 `latest.json`，失败静默（手动检查才提示）。
-- **决策优先级**：服务端 426 的 `min_supported` > 清单 `min_supported` > 清单 `version`；版本串无法解析时不提示、不强制。
+- **决策优先级**：服务端 426 的 `min_supported` 决定是否强制（唯一权威）；清单 `version` 更高则推荐升级；版本串无法解析时不提示、不强制。
 - **推荐升级**：非阻塞对话框（立即更新 / 稍后 / 查看详情）；采集中不弹，采集结束再提示。「稍后」记住该版本，下次启动才再提醒。
 - **强制升级**：模态且不可关闭，只有「立即更新」「退出」。收到 426 立即停会话与登录轮询，采集继续；采集中先挂起，采集结束后再弹。无法自动下载时提供「打开下载页」。
 - **下载与交接**：下载、sha256/size 校验与 `prepare()` 在更新器专属线程执行，不占用 `Controller.run_async` 的单工作锁。托盘在「有新版本 / 正在下载更新… / 重启以完成更新」之间切换。退出前 `commit()` 完成替换：macOS 由 helper 在进程退出后替换并在失败时回滚重开；Windows 同步改名三步，失败回滚或返回 `deferred`；generic 平台转手动兜底。
@@ -197,7 +197,7 @@ boot → 无 device_token：链接登录 → 单会话主页
 - **命令行形态（开发/验收先行）**：venv 安装 gui（含 recorder 路径依赖）→ `python -m gui` 或 console 入口 `gui` 直接运行。SCK helper 首次使用 swiftc 现场编译（recorder 既有行为）。功能验收先在此形态完成。
 - **macOS 打包**：`gui/macos/build.sh` → PyInstaller onedir `.app`（PySide6 + gui + recorder 包 + 预编译 SCK/mute helper；打包时 swiftc 编译 helper 放入 bundle，经 `LOCAL_MEETING_RECORDER_SCK_BIN`/`LOCAL_MEETING_RECORDER_MUTE_BIN` 指向——recorder 已支持该覆盖）。产物在 `gui/dist/macos/`（`.app` + `MeetingAdvisor-macos-<arch>.zip`）。
 - **macOS 签名**：`build.sh --require-signing` 使用稳定自签身份 `MeetingAdvisor Self-Signed`（CI 从 Secrets 导入临时 keychain；本地可用 `make-signing-cert.sh` 生成）。稳定签名保证 TCC 授权在自更新后仍归属同一应用。仍不公证；首次运行需右键打开绕过 Gatekeeper。
-- **自动更新分发**：`gui-release.yml` 发布 zip/exe 时生成 `latest.json`（`version`、`min_supported`、各平台资产的 `url`/`sha256`/`size`、`notes_url`）。客户端从 `releases/latest/download/latest.json` 读取并在退出前自替换；服务端 `--gui-policy` 以同一份 `min_supported` 对低版本硬拒绝。
+- **自动更新分发**：`gui-release.yml` 发布 zip/exe 时生成 `latest.json`（`version`、各平台资产的 `url`/`sha256`/`size`、`notes_url`）。客户端从 `releases/latest/download/latest.json` 读取并在退出前自替换；服务端以 `--gui-min-supported` 独立配置强制门槛，不再读取本仓文件。
 - **Windows 打包**：`gui/windows/build.ps1` → PyInstaller onefile `MeetingAdvisor-<timestamp>.exe`（`recorder[windows]`：process_audio_capture 进程环回 + soundcard/uiautomation mic 门控），产物在 `gui/dist/windows/`。两端共用 `gui/launcher.py`。
 - **平台策略**：`src/gui/platforms/` 按 `sys.platform` 选择采集源、本地留存目录与关窗语义。macOS 采集中关窗=隐藏继续；Windows 拒绝关闭并提示先断开；其他平台按隐藏处理（CI 用 generic 源）。最小化统一收进托盘/菜单栏（§6.5），无托盘环境回退为最小化到任务栏。
 

@@ -13,11 +13,10 @@ from gui.update_client import (
 )
 
 
-def manifest_for(payload, *, version='0.1.6', min_supported='0.1.6', name='pkg.bin',
+def manifest_for(payload, *, version='0.1.6', name='pkg.bin',
                  url='https://example.test/pkg.bin'):
     return {
         'version': version,
-        'min_supported': min_supported,
         'notes_url': 'https://example.test/notes',
         'assets': {
             'macos-arm64': {
@@ -73,12 +72,12 @@ class FetchManifestTests(unittest.TestCase):
 
     def test_rejects_missing_assets_or_fields(self):
         for payload in (
-            {'version': '0.1.6', 'min_supported': '0.1.6'},
-            {'version': '0.1.6', 'min_supported': '0.1.6', 'assets': []},
-            {'version': '0.1.6', 'min_supported': '0.1.6',
+            {'version': '0.1.6'},
+            {'version': '0.1.6', 'assets': []},
+            {'version': '0.1.6',
              'assets': {'macos-arm64': {'name': 'x', 'url': 'http://x',
                                         'sha256': 'a', 'size': 1}}},
-            {'version': '0.1.6', 'min_supported': '0.1.6',
+            {'version': '0.1.6',
              'assets': {'macos-arm64': {'name': 'x', 'url': 'https://x',
                                         'sha256': 'a', 'size': '1'}}},
         ):

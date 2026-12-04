@@ -23,7 +23,7 @@ if PYSIDE_READY:
     )
 
 
-def manifest_for(payload=b'pkg', *, version='0.1.6', min_supported='0.1.6'):
+def manifest_for(payload=b'pkg', *, version='0.1.6'):
     asset = {
         'name': 'pkg.bin',
         'url': 'https://example.test/pkg.bin',
@@ -32,7 +32,6 @@ def manifest_for(payload=b'pkg', *, version='0.1.6', min_supported='0.1.6'):
     }
     return {
         'version': version,
-        'min_supported': min_supported,
         'notes_url': 'https://example.test/notes',
         'assets': {'macos-arm64': asset, 'windows-x64': dict(asset)},
     }
@@ -46,21 +45,20 @@ class DecisionTests(unittest.TestCase):
         self.assertEqual(decision['kind'], KIND_NONE)
 
     def test_recommended_when_only_version_is_newer(self):
-        decision = decide(manifest_for(version='0.1.6', min_supported='0.1.5'),
+        decision = decide(manifest_for(version='0.1.6'),
                           '0.1.5', platform_name='darwin', machine='arm64')
         self.assertEqual(decision['kind'], KIND_RECOMMENDED)
         self.assertEqual(decision['version'], '0.1.6')
         self.assertIsNotNone(decision['asset'])
 
-    def test_forced_by_manifest_min(self):
-        decision = decide(manifest_for(version='0.1.6', min_supported='0.1.6'),
+    def test_manifest_does_not_force(self):
+        decision = decide(manifest_for(version='0.1.6'),
                           '0.1.5', platform_name='darwin', machine='arm64')
-        self.assertEqual(decision['kind'], KIND_FORCED)
-        self.assertEqual(decision['min_supported'], '0.1.6')
-        self.assertIsNotNone(decision['asset'])
+        self.assertEqual(decision['kind'], KIND_RECOMMENDED)
+        self.assertIsNone(decision['min_supported'])
 
     def test_server_min_overrides_and_drops_stale_asset(self):
-        decision = decide(manifest_for(version='0.1.6', min_supported='0.1.6'),
+        decision = decide(manifest_for(version='0.1.6'),
                           '0.1.5', server_min_supported='0.1.7',
                           platform_name='darwin', machine='arm64')
         self.assertEqual(decision['kind'], KIND_FORCED)
@@ -74,7 +72,7 @@ class DecisionTests(unittest.TestCase):
         self.assertEqual(decision['kind'], KIND_NONE)
 
     def test_unparseable_manifest_version_never_recommends(self):
-        decision = decide(manifest_for(version='latest', min_supported='0.1.5'),
+        decision = decide(manifest_for(version='latest'),
                           '0.1.5', platform_name='darwin', machine='arm64')
         self.assertEqual(decision['kind'], KIND_NONE)
 
@@ -122,7 +120,7 @@ class UpdaterTests(unittest.TestCase):
     def test_check_now(self):
         updater = self.make_updater()
         decision = updater.check_now()
-        self.assertEqual(decision['kind'], KIND_FORCED)
+        self.assertEqual(decision['kind'], KIND_RECOMMENDED)
 
     def test_note_server_min_supported_forces(self):
         updater = self.make_updater()
@@ -137,7 +135,7 @@ class UpdaterTests(unittest.TestCase):
         updater.available.connect(events.append)
         updater._run_check()
         self.assertEqual(updater.state, 'available')
-        self.assertEqual(events[0]['kind'], KIND_FORCED)
+        self.assertEqual(events[0]['kind'], KIND_RECOMMENDED)
 
     def test_run_check_failure_emits_failed(self):
         def boom(**_):

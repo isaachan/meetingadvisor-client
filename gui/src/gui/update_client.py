@@ -14,7 +14,7 @@ from urllib import error, request
 
 from .api import _opener_for
 
-MANIFEST_URL = ('https://github.com/isaachan/feishu_meeting_adviser'
+MANIFEST_URL = ('https://github.com/isaachan/meetingadvisor-client'
                 '/releases/latest/download/latest.json')
 USER_AGENT = 'meeting-advisor-gui'
 CHUNK_SIZE = 1 << 20
@@ -46,7 +46,7 @@ def fetch_manifest(*, opener=None, timeout=10.0, url=MANIFEST_URL):
 def _validate_manifest(payload):
     if not isinstance(payload, dict):
         raise UpdateError('清单必须是对象')
-    for field in ('version', 'min_supported'):
+    for field in ('version',):
         if not isinstance(payload.get(field), str):
             raise UpdateError(f'清单缺少 {field}')
     assets = payload.get('assets')

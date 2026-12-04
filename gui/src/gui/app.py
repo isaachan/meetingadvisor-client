@@ -33,7 +33,7 @@ SESSION_POLL_CAPTURING_MS = 5_000
 CAPTURE_STATS_INTERVAL_MS = 1_000
 UPDATE_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000
 UPDATE_CHECK_DELAY_MS = 3_000
-RELEASES_URL = ('https://github.com/isaachan/feishu_meeting_adviser'
+RELEASES_URL = ('https://github.com/isaachan/meetingadvisor-client'
                 '/releases')
 LOGIN_WINDOW_SIZE = (380, 220)
 MONITOR_WINDOW_SIZE = (120, 120)

@@ -34,13 +34,13 @@ python3 -m venv .venv
 
 GUI 安装包通过 GitHub Releases 分发（仓库 public，下载无需登录）。发布由 `.github/workflows/gui-release.yml` 驱动：
 
-1. 修改 `gui/pyproject.toml` 的 `project.version`，同时按需更新 `[tool.gui.release] min_supported`（不得高于 `version`），一并合入 `main`；
-2. workflow 校验两个版本均为 `X.Y.Z` 且 `min_supported ≤ version`；检测到版本号变化（`gui-v<version>` 尚不存在）后，自动构建 Windows x64 与 macOS arm64 包；
-3. 发布 `gui-v<version>` Release，附 `MeetingAdvisor-windows-x64-v<version>.exe`、`MeetingAdvisor-macos-arm64-v<version>.zip` 与 `latest.json`（含 sha256/size、`min_supported`、`notes_url`）。
+1. 修改 `gui/pyproject.toml` 的 `project.version`，一并合入 `main`；
+2. workflow 校验版本为 `X.Y.Z`；检测到版本号变化（`gui-v<version>` 尚不存在）后，自动构建 Windows x64 与 macOS arm64 包；
+3. 发布 `gui-v<version>` Release，附 `MeetingAdvisor-windows-x64-v<version>.exe`、`MeetingAdvisor-macos-arm64-v<version>.zip` 与 `latest.json`（含 sha256/size、`notes_url`；不含 `min_supported`）。
 
-客户端从 `releases/latest/download/latest.json` 检查更新；`min_supported` 同时被 advisor 用作强制升级门槛。
+客户端从 `releases/latest/download/latest.json` 检查推荐升级；强制升级由服务端 `--gui-min-supported` / `GUI_MIN_SUPPORTED` 返回的 426 决定，契约见 [CONTRACT.md](../CONTRACT.md)。
 
-版本号未变则不会重复构建（同一版本已有 Release 会跳过）。也可在 Actions 中手动运行 `GUI release` workflow。下载页：<https://github.com/isaachan/feishu_meeting_adviser/releases>。
+版本号未变则不会重复构建（同一版本已有 Release 会跳过）。也可在 Actions 中手动运行 `GUI release` workflow。下载页：<https://github.com/isaachan/meetingadvisor-client/releases>。
 
 ### macOS（.app）
 

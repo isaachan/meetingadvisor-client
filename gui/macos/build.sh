@@ -81,7 +81,7 @@ app=$gui/dist/macos/MeetingAdvisor.app
 # every upgrade. A stable self-signed identity keeps the designated requirement
 # constant. Local builds without a certificate stay ad-hoc.
 identities=$(security find-identity -p codesigning 2>/dev/null |
-    sed -n 's/.*"\(.*\)"/\1/p' || true)
+    sed -n 's/.*"\([^"]*\)".*/\1/p' || true)
 identity="${MACOS_SIGNING_IDENTITY:-}"
 if [ -n "$identity" ] && ! printf '%s\n' "$identities" | grep -Fxq "$identity"; then
     echo "warning: MACOS_SIGNING_IDENTITY not found in keychain" >&2

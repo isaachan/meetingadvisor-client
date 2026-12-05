@@ -100,6 +100,22 @@ jobs:
           security list-keychains -d user -s "$keychain" \
             $(security list-keychains -d user | tr -d '"')
           echo "MACOS_SIGNING_IDENTITY=$MACOS_SIGNING_IDENTITY" >>"$GITHUB_ENV"
+      - name: Inspect macOS signing identity
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          echo "== identities valid for codesigning =="
+          security find-identity -v -p codesigning "$keychain" || true
+          echo "== identities matching codesigning policy (including invalid) =="
+          security find-identity -p codesigning "$keychain" || true
+          echo "== all identities =="
+          security find-identity "$keychain" || true
+          echo "== certificate details =="
+          security find-certificate -a -p "$keychain" >"$RUNNER_TEMP/certs.pem"
+          openssl crl2pkcs7 -nocrl -certfile "$RUNNER_TEMP/certs.pem" |
+            openssl pkcs7 -print_certs -text -noout |
+            grep -E "Subject:|Issuer:|Not Before|Not After|Code Signing|Developer ID|Extended Key Usage" -A1 || true
       - name: Build macOS app
         if: runner.os == 'macOS'
         run: ./gui/macos/build.sh --require-signing

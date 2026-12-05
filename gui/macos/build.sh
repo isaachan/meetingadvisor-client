@@ -80,7 +80,20 @@ app=$gui/dist/macos/MeetingAdvisor.app
 # cdhash (unstable across builds), so TCC would drop the capture permissions on
 # every upgrade. A stable self-signed identity keeps the designated requirement
 # constant. Local builds without a certificate stay ad-hoc.
+identities=$(security find-identity -v -p codesigning 2>/dev/null |
+    sed -n 's/.*"\(.*\)"/\1/p' || true)
 identity="${MACOS_SIGNING_IDENTITY:-}"
+if [ -n "$identity" ] && ! printf '%s\n' "$identities" | grep -Fxq "$identity"; then
+    echo "warning: MACOS_SIGNING_IDENTITY not found in keychain" >&2
+    identity=""
+fi
+if [ -z "$identity" ] && [ "$require_signing" -eq 1 ]; then
+    identity=$(printf '%s\n' "$identities" |
+        grep '^Developer ID Application:' | head -n1 || true)
+    if [ -n "$identity" ]; then
+        echo "warning: falling back to identity: $identity" >&2
+    fi
+fi
 if [ -n "$identity" ]; then
     echo "Signing with identity: $identity"
     codesign --force --deep --sign "$identity" "$app"
@@ -91,10 +104,11 @@ if [ -n "$identity" ]; then
         exit 1
     fi
 elif [ "$require_signing" -eq 1 ]; then
-    echo "error: --require-signing needs MACOS_SIGNING_IDENTITY" >&2
+    echo "error: no usable code signing identity; available identities:" >&2
+    security find-identity -v -p codesigning >&2 || true
     exit 1
 else
-    echo "WARNING: MACOS_SIGNING_IDENTITY unset; ad-hoc signature." >&2
+    echo "WARNING: no signing identity; ad-hoc signature." >&2
     echo "WARNING: TCC permissions will not survive upgrades." >&2
 fi
 

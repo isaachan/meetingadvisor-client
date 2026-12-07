@@ -390,6 +390,21 @@ class AppSmokeTests(unittest.TestCase):
         self.assertFalse(self.window.isVisible())
         self.assertTrue(self.controller.capturing)
 
+    def test_close_stops_and_quits_on_quit_policy(self):
+        self.login_with_stored_token()
+        self.controller.do_poll_sessions()
+        job = self.controller.do_start_capture(
+            self.client.sessions_payload['sessions'][0])
+        self.window.show()
+        with patch('gui.app.platforms.close_while_capturing',
+                   return_value='quit'):
+            self.window.close()
+        self.assertFalse(self.window.isVisible())
+        self.assertTrue(job.stop_requested)
+        self.assertTrue(self.window._quit_pending)
+        self.assertTrue(self.window._quit_timer.isActive())
+        self.window._quit_timer.stop()
+
     def test_revoked_login_stops_connection_and_stays_on_login(self):
         self.login_with_stored_token()
         self.controller.do_poll_sessions()

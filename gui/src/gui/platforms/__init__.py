@@ -41,5 +41,5 @@ def installer():
 
 
 def close_while_capturing() -> str:
-    """'hide' keeps capturing with the window hidden; 'block' refuses to close."""
+    """'hide' keeps capturing with the window hidden; 'quit' stops and exits."""
     return _impl().close_while_capturing()

@@ -8,10 +8,10 @@ from gui import platforms
 
 
 class PlatformPolicyTests(unittest.TestCase):
-    def test_windows_blocks_close_and_uses_localappdata(self):
+    def test_windows_quits_on_close_and_uses_localappdata(self):
         with patch('gui.platforms.sys.platform', 'win32'), \
                 patch.dict(os.environ, {'LOCALAPPDATA': '/tmp/localappdata'}):
-            self.assertEqual(platforms.close_while_capturing(), 'block')
+            self.assertEqual(platforms.close_while_capturing(), 'quit')
             self.assertEqual(platforms.capture_root(),
                              Path('/tmp/localappdata/gui/recorder/audio'))
             self.assertEqual(platforms.log_root(),

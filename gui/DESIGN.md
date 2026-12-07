@@ -27,7 +27,7 @@ GUI 客户端 = recorder 的图形分发形态：**同样的采集与上行能�
 | D4 | 技术栈 | PySide6（Qt）；跨平台代码，mac 先行打包 .app，Windows 同代码出 .exe |
 | D5 | 能力边界 | 只做发现 + 确认 + 监控 + 停止采集 |
 | D6 | 单会话 | 主界面不提供选择；意外返回多个会话时拒绝任意连接并显示错误 |
-| D7 | 关窗语义 | 采集中关窗 = 隐藏窗口继续采集（Dock 图标恢复）；无采集关窗 = 退出；Cmd-Q 采集中 = 确认「停止采集并退出？」→ 干净收尾后退出 |
+| D7 | 关窗语义 | 采集中关窗 = macOS 隐藏窗口继续采集（Dock 图标恢复），Windows 停止采集并退出；无采集关窗 = 退出；Cmd-Q/托盘退出 采集中 = 确认「停止采集并退出？」→ 干净收尾后退出 |
 | D8 | 托盘/常驻形态 | v1.1 做：定位为后台常驻程序，最小化＝收进托盘（macOS 为菜单栏图标），不占任务栏/程序坞；图标颜色反映状态，单击恢复窗口，右键菜单含打开/连接·断开/设置/退出；关闭与退出沿用 D7。详见 §6.5 |
 | D9 | 命名 | 目录与 Python 包名于 2026-11-23 由 `macos-gui`/`macos_gui` 统一更名为 `gui`/`gui`（跨平台形态）。2026-11-24 将 `windows-gui/` 合并进 `gui/`：平台构建脚本在 `gui/macos/`、`gui/windows/`，平台差异集中在 `src/gui/platforms/`；共用 `gui/launcher.py` |
 | D10 | 升级（2026-12-04，2026-12-05 调整） | 服务端以 `--gui-min-supported` / `GUI_MIN_SUPPORTED` 对 `/gui/*` 做硬门（426 `upgrade_required`）；客户端启动后、每 4 小时与托盘手动检查 GitHub `latest.json`，推荐升级可稍后，强制升级模态不可关闭；`latest.json` 不含 `min_supported`；下载/校验/替换在专用线程与安装器中完成，退出前交接（§6.6） |
@@ -170,7 +170,7 @@ boot → 无 device_token：链接登录 → 单会话主页
 定位：客户端是**后台常驻程序**，启动后无需用户持续关注；用户只在需要时唤回窗口。
 
 - **最小化语义**：点最小化 → 窗口隐藏并收进托盘（macOS 为菜单栏图标），进程与采集继续；不再占用任务栏/程序坞窗口位。`changeEvent` 捕获 `QEvent.WindowStateChange` + `Qt.WindowMinimized` 后 `hide()`。
-- **关闭/退出语义**：沿用 D7 不变。关闭(X)：采集中 mac 隐藏、Windows 拒绝；空闲退出。托盘菜单「退出」与 Cmd-Q/Alt-F4 统一走「采集中先确认停止采集并退出」。
+- **关闭/退出语义**：沿用 D7。关闭(X)：采集中 macOS 隐藏、Windows 先干净停止采集再退出（不再拒绝关闭）；空闲退出。托盘菜单「退出」与 Cmd-Q 统一走「采集中先确认停止采集并退出」。
 - **托盘图标 = 状态 + 恢复入口**：
   - 颜色：灰=无会话/未登录、绿=已入会、红=断开/异常；悬停 tooltip 显示状态与会话标题。
   - 左键单击/双击 → `showNormal()` + `activateWindow()` + `raise_()`（Windows/Linux）；macOS 菜单栏图标按平台惯例点击即弹出菜单，用首项「打开会参谋」恢复窗口。
@@ -199,7 +199,7 @@ boot → 无 device_token：链接登录 → 单会话主页
 - **macOS 签名**：`build.sh --require-signing` 使用稳定自签身份 `MeetingAdvisor Self-Signed`（CI 从 Secrets 导入临时 keychain；本地可用 `make-signing-cert.sh` 生成）。稳定签名保证 TCC 授权在自更新后仍归属同一应用。仍不公证；首次运行需右键打开绕过 Gatekeeper。
 - **自动更新分发**：`gui-release.yml` 发布 zip/exe 时生成 `latest.json`（`version`、各平台资产的 `url`/`sha256`/`size`、`notes_url`）。客户端从 `releases/latest/download/latest.json` 读取并在退出前自替换；服务端以 `--gui-min-supported` 独立配置强制门槛，不再读取本仓文件。
 - **Windows 打包**：`gui/windows/build.ps1` → PyInstaller onefile `MeetingAdvisor-<timestamp>.exe`（`recorder[windows]`：process_audio_capture 进程环回 + soundcard/uiautomation mic 门控），产物在 `gui/dist/windows/`。两端共用 `gui/launcher.py`。
-- **平台策略**：`src/gui/platforms/` 按 `sys.platform` 选择采集源、本地留存目录与关窗语义。macOS 采集中关窗=隐藏继续；Windows 拒绝关闭并提示先断开；其他平台按隐藏处理（CI 用 generic 源）。最小化统一收进托盘/菜单栏（§6.5），无托盘环境回退为最小化到任务栏。
+- **平台策略**：`src/gui/platforms/` 按 `sys.platform` 选择采集源、本地留存目录与关窗语义。macOS 采集中关窗=隐藏继续；Windows 采集中关窗=停止采集并退出；其他平台按隐藏处理（CI 用 generic 源）。最小化统一收进托盘/菜单栏（§6.5），无托盘环境回退为最小化到任务栏。
 
 ## 8. 任务拆分
 

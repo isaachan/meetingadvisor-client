@@ -439,15 +439,17 @@ class MainWindow(QMainWindow):
         self.dashboard_page.disconnect_clicked.connect(self.controller.do_stop_capture)
 
     def closeEvent(self, event):
-        """D7：采集中关窗 = 隐藏窗口继续采集；无采集 = 正常退出。"""
+        """D7：采集中关窗按平台策略隐藏或干净退出；无采集 = 正常退出。"""
         if self.controller.capturing:
             event.ignore()
-            if platforms.close_while_capturing() == 'block':
-                self.dashboard_page.set_error('请先断开连接，再关闭窗口')
-            else:
+            if platforms.close_while_capturing() == 'hide':
                 LOG.info('window hidden to tray while capturing')
                 self.hide()
                 self._after_hide()
+            else:
+                LOG.info('window closed while capturing; stopping capture')
+                self.hide()
+                self._begin_clean_quit()
         else:
             self._close_force_dialog()
             self._close_download_dialog()
@@ -767,13 +769,19 @@ class MainWindow(QMainWindow):
         if answer != QMessageBox.StandardButton.Yes:
             return False
         LOG.info('quit requested while capturing; stopping capture')
+        self._begin_clean_quit()
+        return False
+
+    def _begin_clean_quit(self):
+        """Stop capture cleanly, then let ``_poll_quit`` finish the quit."""
+        if self._quit_pending:
+            return
         self._quit_pending = True
         self._quit_ticks = 0
         self.controller.do_stop_capture()
         self.tray.set_state(color=IDLE_COLOR, label='正在退出…',
                             capturing=True)
         self._quit_timer.start()
-        return False
 
     def _poll_quit(self):
         self._quit_ticks += 1

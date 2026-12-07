@@ -6,3 +6,4 @@
 - [x] **T4 · 强制升级弹窗无法退出客户端**（2026-12-05 完成）：根因是 `ForcedDialog.closeEvent` 无条件 ignore，阻塞了 `QApplication.quit()`；现在退出/窗口关闭按钮都会先关闭弹窗再退出，Cmd-Q（QEvent.Quit）也会清理弹窗。补了 dialogs/app smoke 回归测试；gui 149 tests 通过，ruff/pyright 通过。
 - [x] **T5 · 发布 gui-v0.1.1**（2026-12-07 完成）：`gui/pyproject.toml` 0.1.1，`GUI release` 成功；`gui-v0.1.1` 含 macOS/Windows 产物与 `latest.json`；macOS SHA256 匹配、`codesign --verify --deep --strict` 通过；包含 T4 退出修复。
 - [x] **T6 · 沉淀客户端发版流程**（2026-12-07 完成）：新增 `.agents/skills/release/SKILL.md`，覆盖版本 bump、`GUI release` 触发/观察、产物与 `latest.json`/macOS 签名验证，以及签名证书和版本倒挂的排错。
+- [x] **T8 · Windows 关窗不再拒绝，改为干净停止采集并退出**（2026-12-07 完成）：平台策略 `close_while_capturing()` 在 Windows 由 `'block'` 改为 `'quit'`；`MainWindow.closeEvent` 采集中收到关闭时隐藏窗口并复用 `_begin_clean_quit()`（先 `do_stop_capture`，有界等待 `_quit_timer` 后退出），不再把提示写到隐藏 label；macOS/generic 仍保持隐藏继续采集。更新 platforms/app smoke 测试与 DESIGN/README/windows README；gui 150 tests、ruff、pyright 通过。

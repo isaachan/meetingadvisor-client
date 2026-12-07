@@ -1,4 +1,4 @@
-"""Windows policy: process loopback, default mic, LocalAppData, block close."""
+"""Windows policy: process loopback, default mic, LocalAppData, quit on close."""
 import os
 import shutil
 import subprocess
@@ -37,7 +37,7 @@ def update_root() -> Path:
 
 
 def close_while_capturing() -> str:
-    return 'block'
+    return 'quit'
 
 
 def _default_spawner(executable):

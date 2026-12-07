@@ -9,6 +9,13 @@
 - 凡涉及代码变更，必须先划分任务；每完成一个任务，必须 commit 一次；
 - 每次 commit 前运行 `ruff`、`pyright` 和对应模块的单测；文档-only commit 无需测试。
 
+## 技能（Skills）
+
+- 项目专用 skill 在 `.agents/skills/`，每个 skill 是 `<name>/SKILL.md`。
+- 开工前先按需加载：读对应 `SKILL.md`，匹配它的 `description` 后再执行。
+- 当前项目 skill：`release`（`.agents/skills/release/SKILL.md`）——发布 `gui` 客户端、触发 `GUI release`、验证产物/`latest.json`/macOS 签名时加载。
+- 新增 skill 时同步更新本清单；skill 只做流程指引，不覆盖 `TODO.md` 与 commit 约定。
+
 ## 发布
 
 - 版本号在 `gui/pyproject.toml`；push 到 `main` 且该文件变化时触发 `GUI release`。

@@ -288,7 +288,7 @@ class AppSmokeTests(unittest.TestCase):
         page._toggle_connection()
         self.assertEqual(seen[0]['session_id'], 's-1')
 
-    def test_manual_capture_forces_mic_and_green_requires_both_sources(self):
+    def test_manual_capture_forces_mic_and_green_follows_loopback(self):
         self.login_with_stored_token()
         self.controller.do_poll_sessions()
         session = self.client.sessions_payload['sessions'][0]
@@ -309,17 +309,56 @@ class AppSmokeTests(unittest.TestCase):
         self.controller.poll_capture_stats()
         self.assertEqual(page.orb.color, '#38a976')
         self.assertEqual(page.status_label.text(), '已入会')
+        # The mic is auxiliary: losing its uplink must not turn the orb red.
         job.mic_connected = False
         self.controller.poll_capture_stats()
-        self.assertEqual(page.orb.color, '#d8645e')
-        self.assertEqual(page.status_label.text(), '连接中…')
+        self.assertEqual(page.orb.color, '#38a976')
+        self.assertEqual(page.status_label.text(), '已入会')
         job.mic_connected = True
         job.mic_state = 'no_device'
         self.controller.poll_capture_stats()
         self.assertEqual(page.status_label.text(), '设备不可用')
+        job.mic_state = 'open'
+        job.loopback_connected = False
+        self.controller.poll_capture_stats()
+        self.assertEqual(page.orb.color, '#d8645e')
+        self.assertEqual(page.status_label.text(), '连接中…')
         job.finish()
         self.controller.poll_capture_stats()
         self.assertEqual(page.status_label.text(), '已断开')
+
+    def test_offline_poll_failure_does_not_redden_working_capture(self):
+        self.login_with_stored_token()
+        self.controller.do_poll_sessions()
+        session = self.client.sessions_payload['sessions'][0]
+        job = self.controller.do_start_capture(session)
+        page = self.window.dashboard_page
+        self.controller.poll_capture_stats()
+        self.assertEqual(page.orb.color, '#38a976')
+        self.client.sessions_error = NetworkError('advisor 502')
+        self.controller.do_poll_sessions()
+        self.assertTrue(self.controller.offline)
+        self.assertIs(self.controller.job, job)  # still uploading
+        self.assertEqual(page.orb.color, '#38a976')
+        self.assertEqual(page.status_label.text(), '已入会')
+        self.client.sessions_error = None
+        self.controller.do_poll_sessions()
+        self.assertFalse(self.controller.offline)
+        job.finish()
+
+    def test_stale_error_cleared_by_healthy_stats(self):
+        self.login_with_stored_token()
+        self.controller.do_poll_sessions()
+        session = self.client.sessions_payload['sessions'][0]
+        job = self.controller.do_start_capture(session)
+        page = self.window.dashboard_page
+        page.set_error('正在检查更新…')
+        self.assertEqual(page.orb.color, '#d8645e')
+        self.controller.poll_capture_stats()
+        self.assertEqual(page.error, '')
+        self.assertEqual(page.orb.color, '#38a976')
+        self.assertEqual(page.status_label.text(), '已入会')
+        job.finish()
 
     def test_auto_connection_attempts_once(self):
         config_mod.save_auto_connect(self.store, True)
@@ -606,6 +645,7 @@ class FakeJob:
         self.stop_requested = False
         self.mic_state = 'open'
         self.mic_connected = True
+        self.loopback_connected = True
         self._done = __import__('threading').Event()
 
     def start(self):
@@ -628,7 +668,7 @@ class FakeJob:
 
     def stats(self):
         return {'state': self.state, 'session_id': self.session_id,
-                'sources': {'loopback': {'connected': not self.finished},
+                'sources': {'loopback': {'connected': self.loopback_connected and not self.finished},
                             'mic': {'connected': self.mic_connected and not self.finished,
                                     'capture': {'state': self.mic_state}}}}
 

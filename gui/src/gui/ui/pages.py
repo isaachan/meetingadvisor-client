@@ -239,12 +239,15 @@ class DashboardPage(QWidget):
             return
         sources = stats.get('sources') or {}
         self.mic_state = str(((sources.get('mic') or {}).get('capture') or {}).get('state') or 'unknown')
-        # Connection is about the uplinks being reachable. The mic gate can be
-        # briefly "unknown" while Feishu confirms a mute toggle; that is not a
-        # disconnect and must not flash the red "连接中…" state.
+        # The loopback uplink is the meeting audio, so it alone decides whether
+        # we are "connected". The mic is auxiliary and is gated by Feishu mute
+        # state; its transient reconnect/unknown must not flash red while
+        # loopback keeps uploading.
+        loopback = sources.get('loopback') or {}
         self.connected = (stats.get('state') == 'running' and
-                          all((sources.get(source) or {}).get('connected')
-                              for source in ('loopback', 'mic')))
+                          bool(loopback.get('connected')))
+        if self.connected:
+            self.error = ''
         self._render()
 
     def _toggle_connection(self):
@@ -255,6 +258,7 @@ class DashboardPage(QWidget):
 
     def _render(self):
         session = self.session
+        device_failed = self.mic_state in ('no_device', 'error')
         if session is None:
             self.meeting_label.setText('')
             color, label = '#b7c0ca', '等待飞书会话'
@@ -262,7 +266,6 @@ class DashboardPage(QWidget):
             parts = [session.get('title') or '', session.get('meeting_no') or '']
             self.meeting_label.setText(' · '.join(filter(None, parts)))
             color, label = '#d8645e', '已断开'
-            device_failed = self.mic_state in ('no_device', 'error')
             if session.get('phase') == 'paused':
                 label = '会话已暂停'
             elif session.get('phase') == 'draining':
@@ -273,10 +276,16 @@ class DashboardPage(QWidget):
                 label = '连接中…'
             if self.connected and not device_failed:
                 color, label = '#38a976', '已入会'
-        if self.offline:
-            color, label = '#d8645e', '服务暂时不可达'
-        elif self.error:
-            color, label = '#d8645e', self.error
+        # While capture is healthy the uplinks are the source of truth: a
+        # transient advisor poll failure or a stale hint must not paint the
+        # orb red ("service unreachable") during a working meeting.
+        healthy = (session is not None and self.capturing and
+                   self.connected and not device_failed)
+        if not healthy:
+            if self.offline:
+                color, label = '#d8645e', '服务暂时不可达'
+            elif self.error:
+                color, label = '#d8645e', self.error
         self.orb.set_state(color, show_mic=bool(session and self.capturing),
                            mic_state=self.mic_state)
         self.status_label.setText(label)

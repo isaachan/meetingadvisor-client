@@ -444,12 +444,13 @@ class AppSmokeTests(unittest.TestCase):
         self.assertEqual(red_pixels('open'), 0)
 
     def test_minimize_moves_to_tray_and_restores(self):
-        self.window.tray.available = True
-        self.window.show()
-        self.app.processEvents()
-        self.assertTrue(self.window.isVisible())
-        self.window.showMinimized()
-        self.app.processEvents()
+        with patch.object(self.window.tray, 'ensure_visible',
+                          return_value=True):
+            self.window.show()
+            self.app.processEvents()
+            self.assertTrue(self.window.isVisible())
+            self.window.showMinimized()
+            self.app.processEvents()
         self.assertFalse(self.window.isVisible())
         self.assertTrue(self.window._hidden_to_tray)
         self.window._on_app_state(Qt.ApplicationState.ApplicationActive)
@@ -458,10 +459,11 @@ class AppSmokeTests(unittest.TestCase):
         self.assertFalse(self.window._hidden_to_tray)
 
     def test_minimize_is_native_without_tray(self):
-        self.window.tray.available = False
-        self.window.show()
-        self.window.showMinimized()
-        self.app.processEvents()
+        with patch.object(self.window.tray, 'ensure_visible',
+                          return_value=False):
+            self.window.show()
+            self.window.showMinimized()
+            self.app.processEvents()
         self.assertTrue(self.window.isMinimized())
         self.assertFalse(self.window._hidden_to_tray)
 

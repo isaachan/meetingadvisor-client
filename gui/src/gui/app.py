@@ -459,10 +459,10 @@ class MainWindow(QMainWindow):
             event.accept()
 
     def changeEvent(self, event):
-        """最小化收进托盘（D8）：仅在系统托盘可用时接管。"""
+        """最小化收进托盘（D8）：托盘不可用时回退为原生最小化到任务栏。"""
         if (event.type() == QEvent.Type.WindowStateChange and
-                self.tray.available and self.isMinimized() and
-                not self._handling_minimize):
+                self.isMinimized() and not self._handling_minimize and
+                self.tray.ensure_visible()):
             self._handling_minimize = True
             try:
                 self.setWindowState(

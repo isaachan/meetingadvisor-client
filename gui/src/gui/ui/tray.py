@@ -8,7 +8,7 @@ import sys
 from functools import lru_cache
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 
@@ -16,7 +16,10 @@ IDLE_COLOR = '#b7c0ca'
 BRAND_COLOR = '#3D7BFF'
 
 ICON_SIZES = (16, 22, 32, 44, 64)
+TRAY_RETRY_MS = 5_000
 HINT_TEXT = '会参谋已转入后台，点击托盘图标可找回'
+WINDOWS_HINT_TEXT = ('会参谋已转入后台，点击通知区域图标可找回'
+                     '（若看不到，请点任务栏右下角 ^ 展开）')
 
 
 def _icon_candidates():
@@ -141,9 +144,31 @@ class TrayIcon(QObject):
         self.tray.setContextMenu(self.menu)
         self.tray.activated.connect(self._on_activated)
 
-        if self.available:
-            self.tray.show()
+        self._retry_timer = QTimer(self)
+        self._retry_timer.setInterval(TRAY_RETRY_MS)
+        self._retry_timer.timeout.connect(self.ensure_visible)
+        self.ensure_visible()
+        if not self.tray.isVisible():
+            self._retry_timer.start()
         self.set_state(color=IDLE_COLOR, label='未登录')
+
+    def ensure_visible(self):
+        """(Re)check the shell and show the icon; True when a tray is live.
+
+        Windows may not expose a notification area yet during early startup
+        (or after an Explorer restart). Availability is therefore re-checked
+        instead of latched once in ``__init__``; a retry timer keeps trying
+        until the icon is actually visible.
+        """
+        self.available = QSystemTrayIcon.isSystemTrayAvailable()
+        if not self.available:
+            return False
+        if not self.tray.isVisible():
+            self.tray.show()
+        visible = self.tray.isVisible()
+        if visible:
+            self._retry_timer.stop()
+        return visible
 
     def _on_activated(self, reason):
         if reason in (QSystemTrayIcon.ActivationReason.Trigger,
@@ -173,8 +198,9 @@ class TrayIcon(QObject):
 
     def show_hint(self):
         """One-shot balloon: the window moved to the tray. True when shown."""
-        if not self.available or not QSystemTrayIcon.supportsMessages():
+        if not self.ensure_visible() or not QSystemTrayIcon.supportsMessages():
             return False
-        self.tray.showMessage('会参谋', HINT_TEXT,
+        text = WINDOWS_HINT_TEXT if sys.platform == 'win32' else HINT_TEXT
+        self.tray.showMessage('会参谋', text,
                               QSystemTrayIcon.MessageIcon.Information, 4000)
         return True

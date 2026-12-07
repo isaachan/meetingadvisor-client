@@ -36,6 +36,23 @@ class TrayTests(unittest.TestCase):
         pixel = pixmap.toImage().pixelColor(32, 8)
         self.assertGreater(pixel.blue(), 150)
 
+    def test_ensure_visible_rechecks_availability_and_retries(self):
+        icon = tray.TrayIcon()
+        self.addCleanup(icon.tray.hide)
+        self.addCleanup(icon._retry_timer.stop)
+        with patch.object(tray.QSystemTrayIcon, 'isSystemTrayAvailable',
+                          return_value=False):
+            self.assertFalse(icon.ensure_visible())
+            self.assertFalse(icon.available)
+        with patch.object(tray.QSystemTrayIcon, 'isSystemTrayAvailable',
+                          return_value=True), \
+                patch.object(icon.tray, 'show') as show, \
+                patch.object(icon.tray, 'isVisible',
+                             side_effect=[False, True]):
+            self.assertTrue(icon.ensure_visible())
+            show.assert_called_once()
+            self.assertTrue(icon.available)
+
     def test_menu_reflects_connection_state(self):
         icon = tray.TrayIcon()
         self.addCleanup(icon.tray.hide)

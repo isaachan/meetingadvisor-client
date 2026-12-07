@@ -5,3 +5,4 @@
 - [x] **T3 · 发布 gui-v0.1.0**（2026-12-05 完成）：`gui-v0.1.0` 已发布，包含 macOS/Windows 产物与 `latest.json`（不含 `min_supported`）；macOS 签名 `MeetingAdvisor Self-Signed`，`codesign --verify --deep --strict` 通过；旧仓 `gui-v0.1.x` release/tag 与 gui workflow 已删除。
 - [x] **T4 · 强制升级弹窗无法退出客户端**（2026-12-05 完成）：根因是 `ForcedDialog.closeEvent` 无条件 ignore，阻塞了 `QApplication.quit()`；现在退出/窗口关闭按钮都会先关闭弹窗再退出，Cmd-Q（QEvent.Quit）也会清理弹窗。补了 dialogs/app smoke 回归测试；gui 149 tests 通过，ruff/pyright 通过。
 - [x] **T5 · 发布 gui-v0.1.1**（2026-12-07 完成）：`gui/pyproject.toml` 0.1.1，`GUI release` 成功；`gui-v0.1.1` 含 macOS/Windows 产物与 `latest.json`；macOS SHA256 匹配、`codesign --verify --deep --strict` 通过；包含 T4 退出修复。
+- [x] **T6 · 沉淀客户端发版流程**（2026-12-07 完成）：新增 `.agents/skills/release/SKILL.md`，覆盖版本 bump、`GUI release` 触发/观察、产物与 `latest.json`/macOS 签名验证，以及签名证书和版本倒挂的排错。

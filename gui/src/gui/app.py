@@ -449,6 +449,8 @@ class MainWindow(QMainWindow):
                 self.hide()
                 self._after_hide()
         else:
+            self._close_force_dialog()
+            self._close_download_dialog()
             self.settings_dialog.close()
             if self._app is not None:
                 self._app.removeEventFilter(self)
@@ -471,9 +473,11 @@ class MainWindow(QMainWindow):
 
     def eventFilter(self, obj, event):
         """Cmd-Q / 应用退出请求统一走「采集中先确认停止」。"""
-        if (obj is self._app and event.type() == QEvent.Type.Quit and
-                not self._request_quit()):
-            return True
+        if obj is self._app and event.type() == QEvent.Type.Quit:
+            if not self._request_quit():
+                return True
+            self._close_force_dialog()
+            self._close_download_dialog()
         return super().eventFilter(obj, event)
 
     def _after_hide(self):
@@ -794,6 +798,8 @@ class MainWindow(QMainWindow):
                     self, '更新已就绪',
                     '更新已就绪，重新打开会参谋后生效。')
                 return
+        self._close_force_dialog()
+        self._close_download_dialog()
         LOG.info('quitting')
         if self._app is not None:
             self._app.quit()

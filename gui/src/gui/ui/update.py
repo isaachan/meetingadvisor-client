@@ -1,5 +1,5 @@
 """Update dialogs: recommended prompt, forced prompt, download progress."""
-from PySide6.QtCore import Qt, QUrl, Signal
+from PySide6.QtCore import QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QDialog,
@@ -54,7 +54,7 @@ class RecommendedDialog(QDialog):
 
 
 class ForcedDialog(QDialog):
-    """Modal, unclosable prompt for a below-minimum client."""
+    """Modal prompt for a below-minimum client; only quitting/updating closes it."""
 
     update_requested = Signal()
     quit_requested = Signal()
@@ -64,7 +64,6 @@ class ForcedDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle('需要更新')
         self.setModal(True)
-        self.setWindowFlag(Qt.WindowType.WindowCloseButtonHint, False)
         self._notes_url = notes_url
         self._allow_close = False
 
@@ -102,8 +101,9 @@ class ForcedDialog(QDialog):
     def closeEvent(self, event):
         if self._allow_close:
             event.accept()
-        else:
-            event.ignore()
+            return
+        event.ignore()
+        QTimer.singleShot(0, self._quit)
 
     def _quit(self):
         self.quit_requested.emit()

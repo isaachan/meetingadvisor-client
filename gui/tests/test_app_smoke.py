@@ -8,7 +8,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 try:
     import PySide6  # noqa: F401
-    from PySide6.QtCore import QObject, Qt, Signal
+    from PySide6.QtCore import QEvent, QObject, Qt, Signal
     from PySide6.QtWidgets import (QApplication, QLabel, QMessageBox,
                                    QPushButton)
     PYSIDE_READY = True
@@ -213,6 +213,31 @@ class AppSmokeTests(unittest.TestCase):
         self.assertTrue(dialog.download_button.isVisibleTo(dialog))
         self.assertTrue(dialog.download_button.isEnabled())
         self.window._close_force_dialog()
+
+    def test_forced_quit_button_closes_dialog_and_quits(self):
+        self._stub_updater()
+        self.window._on_update_available({
+            'kind': 'forced', 'version': '0.1.7', 'min_supported': '0.1.6',
+            'asset': {'url': 'https://x/y.zip'}, 'notes_url': ''})
+        dialog = self.window._force_dialog
+        self.assertIsNotNone(dialog)
+        with patch.object(self.window._app, 'quit') as quit_mock:
+            dialog.quit_button.click()
+        quit_mock.assert_called_once()
+        self.assertFalse(dialog.isVisible())
+        self.assertIsNone(self.window._force_dialog)
+
+    def test_app_quit_closes_forced_dialog(self):
+        self._stub_updater()
+        self.window._on_update_available({
+            'kind': 'forced', 'version': '0.1.7', 'min_supported': '0.1.6',
+            'asset': {'url': 'https://x/y.zip'}, 'notes_url': ''})
+        dialog = self.window._force_dialog
+        self.assertIsNotNone(dialog)
+        with patch.object(self.window, '_request_quit', return_value=True):
+            self.window.eventFilter(self.window._app, QEvent(QEvent.Type.Quit))
+        self.assertFalse(dialog.isVisible())
+        self.assertIsNone(self.window._force_dialog)
 
     def test_recommended_available_defers_while_capturing(self):
         self.login_with_stored_token()

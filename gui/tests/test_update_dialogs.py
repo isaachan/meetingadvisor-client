@@ -78,6 +78,47 @@ class UpdateDialogTests(unittest.TestCase):
         dialog.closeEvent(second)
         self.assertTrue(second.accepted)
 
+    def test_forced_window_close_requests_quit(self):
+        dialog = update.ForcedDialog('0.1.6')
+        events = []
+        dialog.quit_requested.connect(lambda: events.append('quit'))
+
+        class Event:
+            ignored = False
+
+            def accept(self):
+                raise AssertionError('must stay open until quit is handled')
+
+            def ignore(self):
+                self.ignored = True
+
+        event = Event()
+        dialog.closeEvent(event)
+        self.assertTrue(event.ignored)
+        QApplication.processEvents()
+        self.assertEqual(events, ['quit'])
+
+    def test_forced_window_close_after_allow_does_not_request_quit(self):
+        dialog = update.ForcedDialog('0.1.6')
+        dialog.allow_close()
+        events = []
+        dialog.quit_requested.connect(lambda: events.append('quit'))
+
+        class Event:
+            accepted = False
+
+            def accept(self):
+                self.accepted = True
+
+            def ignore(self):
+                raise AssertionError('allowed close must be accepted')
+
+        event = Event()
+        dialog.closeEvent(event)
+        self.assertTrue(event.accepted)
+        QApplication.processEvents()
+        self.assertEqual(events, [])
+
     def test_forced_hides_update_when_no_download_asset(self):
         dialog = update.ForcedDialog('0.1.6', can_download=False,
                                      notes_url='https://x')

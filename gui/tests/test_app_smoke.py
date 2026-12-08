@@ -170,6 +170,78 @@ class AppSmokeTests(unittest.TestCase):
         self.assertEqual(stub.check_calls, 1)
         info.assert_called_once()
 
+    def test_update_check_preserves_connection_state_and_existing_errors(self):
+        page = self.window.dashboard_page
+        session = self.client.sessions_payload['sessions'][0]
+        for status in ('waiting', 'connected', 'error'):
+            for outcome in ('idle', 'failed', 'available'):
+                for manual in (False, True):
+                    with self.subTest(status=status, outcome=outcome, manual=manual):
+                        page.stop_run()
+                        page.update_sessions({'sessions': []})
+                        page.set_error('')
+                        if status == 'connected':
+                            page.start_run(session)
+                            page.update_stats(FakeJob(session['recorder_command_args']).stats())
+                        elif status == 'error':
+                            page.set_error('连接失败，请稍后重试')
+                        stub = self._stub_updater()
+
+                        def connection_state():
+                            return (page.orb.color, page.orb.toolTip(), page.error,
+                                    page.capturing, page.connected,
+                                    self.window.tray.tray.toolTip())
+
+                        before = connection_state()
+                        with patch.object(QMessageBox, 'information') as info, \
+                                patch.object(self.window, '_show_recommended') as recommend:
+                            self.window._check_updates(manual=manual)
+                            self.assertEqual(connection_state(), before)
+                            action = self.window.tray.check_update_action
+                            self.assertEqual(action.text(), '正在检查更新…')
+                            self.assertFalse(action.isEnabled())
+                            stub.state = outcome
+                            self.window._on_updater_state(outcome)
+                            if outcome == 'failed':
+                                self.window._on_update_failed({'stage': 'check', 'error': 'test'})
+                            elif outcome == 'available':
+                                self.window._on_update_available({
+                                    'kind': 'recommended', 'version': '0.1.9'})
+                                recommend.assert_called_once()
+                            self.assertEqual(connection_state(), before)
+                            self.assertEqual(action.text(), '检查更新')
+                            self.assertTrue(action.isEnabled())
+                            self.assertEqual(info.call_count, int(manual and outcome != 'available'))
+
+    def test_busy_update_operations_do_not_overwrite_connection_errors(self):
+        stub = self._stub_updater()
+        stub.state = 'downloading'
+        page = self.window.dashboard_page
+        page.set_error('连接失败，请稍后重试')
+        before = (page.error, page.orb.color, page.orb.toolTip(),
+                  self.window.tray.tray.toolTip())
+        with patch.object(stub, 'start_check', return_value=False), \
+                patch.object(stub, 'start_download', return_value=False), \
+                patch.object(QMessageBox, 'information') as info:
+            self.window._check_updates(manual=True)
+            self.window._start_download({'version': '0.1.9', 'asset': {'url': 'https://x/y.zip'}})
+        self.assertEqual(info.call_count, 2)
+        self.assertEqual((page.error, page.orb.color, page.orb.toolTip(),
+                          self.window.tray.tray.toolTip()), before)
+        self.assertFalse(self.window._checking_updates)
+        self.assertIsNone(self.window._download_dialog)
+
+    def test_repeated_checks_keep_manual_result_notification(self):
+        stub = self._stub_updater()
+        with patch.object(QMessageBox, 'information') as info:
+            self.window._check_updates(manual=True)
+            self.window._check_updates()  # A scheduled check must not replace the manual request.
+            self.window._check_updates(manual=True)
+            self.window._on_updater_state('idle')
+        self.assertEqual(stub.check_calls, 1)
+        info.assert_called_once()
+        self.assertTrue(self.window.tray.check_update_action.isEnabled())
+
     def test_apply_update_commits_and_clears_pending(self):
         stub = self._stub_updater()
         stub.state = 'ready'

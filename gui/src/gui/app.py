@@ -369,6 +369,7 @@ class MainWindow(QMainWindow):
         self._download_decision = None
         self._ready_decision = None
         self._manual_check = False
+        self._checking_updates = False
         self._recommended_dialog = None
         self._force_dialog = None
         self._download_dialog = None
@@ -551,25 +552,36 @@ class MainWindow(QMainWindow):
     def _check_updates(self, manual=False):
         if self.controller.quitting:
             return
-        self._manual_check = manual
+        if self._checking_updates:
+            self._manual_check = self._manual_check or manual
+            return
         if not self.updater.start_check():
             if manual:
-                self.dashboard_page.set_error('正在检查更新，请稍候')
+                QMessageBox.information(self, '检查更新',
+                                        '更新任务正在进行，请稍候')
             return
-        if manual:
-            self.dashboard_page.set_error('正在检查更新…')
+        self._manual_check = manual
+        self._checking_updates = True
+        self._sync_tray_update()
 
     def _on_updater_state(self, state):
         if self.controller.quitting:
             return
+        if state in ('idle', 'available', 'failed'):
+            self._checking_updates = False
         self._sync_tray_update()
         if state == 'idle' and self._manual_check:
             self._manual_check = False
-            self.dashboard_page.set_error('')
             QMessageBox.information(self, '检查更新',
                                     f'已是最新版本（{__version__}）。')
 
     def _sync_tray_update(self):
+        self.tray.check_update_action.setText(
+            '正在检查更新…' if self._checking_updates else '检查更新')
+        self.tray.check_update_action.setEnabled(not self._checking_updates)
+        if self._checking_updates:
+            self.tray.set_update(None)
+            return
         state = self.updater.state
         if state == 'downloading':
             self.tray.set_update('正在下载更新…', enabled=False)
@@ -602,6 +614,7 @@ class MainWindow(QMainWindow):
         if self.controller.quitting:
             return
         self._manual_check = False
+        self._checking_updates = False
         self._available_decision = decision
         self._sync_tray_update()
         kind = decision.get('kind')
@@ -715,7 +728,7 @@ class MainWindow(QMainWindow):
         dialog.show()
         if not self.updater.start_download(decision):
             self._close_download_dialog()
-            self.dashboard_page.set_error('更新正在准备中，请稍候')
+            QMessageBox.information(self, '更新', '更新任务正在进行，请稍候')
 
     def _on_update_progress(self, received, total):
         if self._download_dialog is not None:
@@ -741,10 +754,12 @@ class MainWindow(QMainWindow):
 
     def _on_update_failed(self, payload):
         self._close_download_dialog()
+        stage = payload.get('stage')
+        if stage == 'check':
+            self._checking_updates = False
         self._sync_tray_update()
         if self.controller.quitting:
             return
-        stage = payload.get('stage')
         message = str(payload.get('error') or '未知错误')
         if stage == 'check':
             if self._manual_check:

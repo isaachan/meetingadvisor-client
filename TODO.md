@@ -1,5 +1,7 @@
 # 待办
 
+- [ ] **T26 · 检查更新不影响连接圆圈**：一个实现任务，隔离更新进度/结果与连接错误；用菜单文字和独立提示反馈，保留已有连接错误；补回归并完成 GUI 检查后提交。
+
 - [x] **T24 · 构建并打开关闭行为调整后的 macOS 本地测试 App**（2026-12-08 完成）：从 `2b6cd78` 实现构建 arm64 App，已放置并打开 `gui/dist/macos/MeetingAdvisor.app`（本地 0.1.3，包含 T22/T23）。`MeetingAdvisor Self-Signed` 签名、`codesign --verify --deep --strict` 通过，并从 PyInstaller 包内确认 T23 逻辑；启动进程与日志已确认。另有同目录 zip，旧本地产物保留于临时构建目录；未发布。
 
 - [x] **T23 · 关窗保持后台运行，显式退出无需确认**（2026-12-08 完成）：见 [实现与验证](docs/plans/2026-12-08-close-to-background.md)。macOS/Windows 主窗口 × 始终隐藏并保持连接；无托盘时退回任务栏最小化。Dock/托盘「退出」与 Cmd+Q 无需确认，停止连接并最多等待 6 秒；重复退出不跳过清理，清理期间禁止新连接。gui 175 tests、ruff、pyright 通过，macOS 原生关窗/恢复/退出及两轮最小化回归通过；Windows 待真机验收。未重新打包或发布。

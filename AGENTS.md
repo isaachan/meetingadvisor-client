@@ -2,7 +2,7 @@
 
 ## 流程
 
-- 所有事情都要落到 `TODO.md` 的一条 task；
+- 增加新功能、重构现有功能、修复bug、更新文档 都要落到 `TODO.md` 的一条 task；
 - 简单的 task：在 `TODO.md` 里简单写一条；
 - 复杂的 task：在 `TODO.md` 写一条 reference（指向 `docs/plans/` 下的计划文档），实现细节放到计划文档；
 - 当用户说“加个 TODO”时，仅把待办加入 `TODO.md`，不得在本轮实现；

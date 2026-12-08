@@ -459,9 +459,14 @@ class MainWindow(QMainWindow):
             event.accept()
 
     def changeEvent(self, event):
-        """最小化收进托盘（D8）：托盘不可用时回退为原生最小化到任务栏。"""
+        """Keep native Dock minimization on macOS; use the tray elsewhere.
+
+        Clearing WindowMinimized from inside its own change event interferes
+        with Cocoa's miniaturization animation and can leave content unpainted.
+        """
         if (event.type() == QEvent.Type.WindowStateChange and
                 self.isMinimized() and not self._handling_minimize and
+                platforms.minimize_to_tray() and
                 self.tray.ensure_visible()):
             self._handling_minimize = True
             try:

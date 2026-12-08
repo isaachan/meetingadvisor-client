@@ -43,3 +43,8 @@ def installer():
 def close_while_capturing() -> str:
     """'hide' keeps capturing with the window hidden; 'quit' stops and exits."""
     return _impl().close_while_capturing()
+
+
+def minimize_to_tray() -> bool:
+    """macOS uses native Dock minimization; other platforms prefer the tray."""
+    return _impl().minimize_to_tray()

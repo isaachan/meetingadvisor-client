@@ -40,6 +40,10 @@ def close_while_capturing() -> str:
     return 'quit'
 
 
+def minimize_to_tray() -> bool:
+    return True
+
+
 def _default_spawner(executable):
     subprocess.Popen([str(executable)], close_fds=True)
 

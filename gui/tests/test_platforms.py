@@ -12,6 +12,7 @@ class PlatformPolicyTests(unittest.TestCase):
         with patch('gui.platforms.sys.platform', 'win32'), \
                 patch.dict(os.environ, {'LOCALAPPDATA': '/tmp/localappdata'}):
             self.assertEqual(platforms.close_while_capturing(), 'quit')
+            self.assertTrue(platforms.minimize_to_tray())
             self.assertEqual(platforms.capture_root(),
                              Path('/tmp/localappdata/gui/recorder/audio'))
             self.assertEqual(platforms.log_root(),
@@ -32,6 +33,7 @@ class PlatformPolicyTests(unittest.TestCase):
     def test_macos_hides_close_and_uses_application_support(self):
         with patch('gui.platforms.sys.platform', 'darwin'):
             self.assertEqual(platforms.close_while_capturing(), 'hide')
+            self.assertFalse(platforms.minimize_to_tray())
             self.assertEqual(platforms.capture_root(),
                              Path.home() / 'Library/Application Support/gui/recorder/audio')
             self.assertEqual(platforms.log_root(),
@@ -42,6 +44,7 @@ class PlatformPolicyTests(unittest.TestCase):
     def test_generic_hides_close_and_uses_home_state(self):
         with patch('gui.platforms.sys.platform', 'linux'):
             self.assertEqual(platforms.close_while_capturing(), 'hide')
+            self.assertTrue(platforms.minimize_to_tray())
             self.assertEqual(platforms.capture_root(),
                              Path.home() / '.local/state/gui/recorder/audio')
             self.assertEqual(platforms.log_root(),

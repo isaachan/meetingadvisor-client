@@ -544,7 +544,8 @@ class AppSmokeTests(unittest.TestCase):
 
     def test_minimize_moves_to_tray_and_restores(self):
         with patch.object(self.window.tray, 'ensure_visible',
-                          return_value=True):
+                          return_value=True), \
+                patch('gui.app.platforms.minimize_to_tray', return_value=True):
             self.window.show()
             self.app.processEvents()
             self.assertTrue(self.window.isVisible())
@@ -559,12 +560,54 @@ class AppSmokeTests(unittest.TestCase):
 
     def test_minimize_is_native_without_tray(self):
         with patch.object(self.window.tray, 'ensure_visible',
-                          return_value=False):
+                          return_value=False), \
+                patch('gui.app.platforms.minimize_to_tray', return_value=True):
             self.window.show()
             self.window.showMinimized()
             self.app.processEvents()
         self.assertTrue(self.window.isMinimized())
         self.assertFalse(self.window._hidden_to_tray)
+
+    def test_macos_minimize_stays_native_and_restores_orb_twice(self):
+        self.login_with_stored_token()
+        self.controller.do_poll_sessions()
+        job = self.controller.do_start_capture(self.client.sessions_payload['sessions'][0])
+        self.controller.poll_capture_stats()
+        self.window.show()
+        self.app.processEvents()
+        with patch('gui.app.platforms.minimize_to_tray', return_value=False), \
+                patch.object(self.window.tray, 'ensure_visible') as ensure_tray:
+            for _ in range(2):
+                self.window.showMinimized()
+                self.app.processEvents()
+                self.assertTrue(self.window.isMinimized())
+                self.assertFalse(self.window._hidden_to_tray)
+                self.window._on_app_state(Qt.ApplicationState.ApplicationActive)
+                self.app.processEvents()
+                self.assertTrue(self.window.isMinimized())
+                self.window._show_from_tray()
+                self.app.processEvents()
+                self.assertFalse(self.window.isMinimized())
+                orb = self.window.dashboard_page.orb
+                self.assertTrue(orb.isVisible())
+                center = orb.grab().toImage().pixelColor(56, 56)
+                self.assertGreater(center.green(), center.red() * 1.3)
+                self.assertIs(self.controller.job, job)
+                self.assertFalse(job.stop_requested)
+            ensure_tray.assert_not_called()
+
+    def test_hidden_capture_still_restores_when_app_activated(self):
+        self.login_with_stored_token()
+        self.controller.do_start_capture(self.client.sessions_payload['sessions'][0])
+        self.window.show()
+        with patch('gui.app.platforms.close_while_capturing', return_value='hide'):
+            self.window.close()
+        self.assertTrue(self.window._hidden_to_tray)
+        self.window._on_app_state(Qt.ApplicationState.ApplicationActive)
+        self.app.processEvents()
+        self.assertTrue(self.window.isVisible())
+        self.assertFalse(self.window._hidden_to_tray)
+        self.assertTrue(self.controller.capturing)
 
     def test_dashboard_state_drives_tray_tooltip(self):
         self.login_with_stored_token()

@@ -28,7 +28,7 @@ GUI 客户端 = recorder 的图形分发形态：**同样的采集与上行能�
 | D5 | 能力边界 | 只做发现 + 确认 + 监控 + 停止采集 |
 | D6 | 单会话 | 主界面不提供选择；意外返回多个会话时拒绝任意连接并显示错误 |
 | D7 | 关窗语义 | 采集中关窗 = macOS 隐藏窗口继续采集（Dock 图标恢复），Windows 停止采集并退出；无采集关窗 = 退出；Cmd-Q/托盘退出 采集中 = 确认「停止采集并退出？」→ 干净收尾后退出 |
-| D8 | 托盘/常驻形态 | v1.1 做：定位为后台常驻程序，最小化＝收进托盘（macOS 为菜单栏图标），不占任务栏/程序坞；图标颜色反映状态，单击恢复窗口，右键菜单含打开/连接·断开/设置/退出；关闭与退出沿用 D7。详见 §6.5 |
+| D8 | 托盘/常驻形态 | 定位为后台常驻程序；macOS 最小化交给系统收进 Dock（2026-12-08 修正原生动画冲突），Windows/其他平台优先收进托盘；托盘/菜单栏图标反映状态，菜单含打开/连接·断开/设置/退出；关闭与退出沿用 D7。详见 §6.5 |
 | D9 | 命名 | 目录与 Python 包名于 2026-11-23 由 `macos-gui`/`macos_gui` 统一更名为 `gui`/`gui`（跨平台形态）。2026-11-24 将 `windows-gui/` 合并进 `gui/`：平台构建脚本在 `gui/macos/`、`gui/windows/`，平台差异集中在 `src/gui/platforms/`；共用 `gui/launcher.py` |
 | D10 | 升级（2026-12-04，2026-12-05 调整） | 服务端以 `--gui-min-supported` / `GUI_MIN_SUPPORTED` 对 `/gui/*` 做硬门（426 `upgrade_required`）；客户端启动后、每 4 小时与托盘手动检查 GitHub `latest.json`，推荐升级可稍后，强制升级模态不可关闭；`latest.json` 不含 `min_supported`；下载/校验/替换在专用线程与安装器中完成，退出前交接（§6.6） |
 | D11 | macOS 本地存储（2026-12-08） | 内部自签名 App 的 Keychain partition 按构建哈希授权，升级会重新提示；改用 Application Support 下的私有 JSON 文件，普通设置与设备凭据分开，首次重新登录，不读取旧 Keychain；Windows 保留 Credential Manager。方案与验收见 [T15](../docs/plans/2026-12-08-macos-file-config.md) |
@@ -164,7 +164,7 @@ boot → 无 device_token：链接登录 → 单会话主页
 
 - 主界面收敛为仅包住状态圆圈的小窗（约 120×120 客户区，保留系统标题栏）；颜色表达状态：灰色无会话、红色断开、绿色已连接，飞书静音时麦克风图标加斜杠，悬停显示状态文字。连接/断开/设置走托盘菜单。界面不显示“声音”“采集”等敏感文案或技术计数。
 - 状态判定以采集上行（loopback 为主）为事实来源：采集中 loopback 正常即绿；advisor `/gui/sessions` 轮询抖动或残留提示不得把正在工作的会话打红；mic 为辅助源，其重连/状态未知不影响整体颜色。
-- 设置从托盘菜单进入，以独立窗口覆盖在当前页面之上（关闭即回原页面，后台轮询不中断）；仅保留 server URL 和“发现会话后自动连接”（默认关）；本机麦克风固定启用，无开关。
+- 设置从托盘菜单进入，以独立窗口覆盖在当前页面之上（关闭即回原页面，后台轮询不中断）；仅保留 server URL 和“发现会话后自动连接”（默认开启，保留已保存的关闭选择）；「恢复默认」重置表单，按「完成」保存；本机麦克风固定启用，无开关。
 - 登录页只显示浏览器登录链接，点击后在浏览器完成飞书登录。主窗体登录后收敛为小型监视器；无需选择会话。服务意外返回多个会话时客户端拒绝任意选择并报告异常。
 - 自动连接每个会话只尝试一次，避免失败后反复启动。paused 后停止连接，恢复 running 不自动重录，沿用 STATE_MACHINES v2 决策。
 
@@ -172,7 +172,7 @@ boot → 无 device_token：链接登录 → 单会话主页
 
 定位：客户端是**后台常驻程序**，启动后无需用户持续关注；用户只在需要时唤回窗口。
 
-- **最小化语义**：点最小化 → 窗口隐藏并收进托盘（macOS 为菜单栏图标），进程与采集继续；不再占用任务栏/程序坞窗口位。`changeEvent` 捕获 `QEvent.WindowStateChange` + `Qt.WindowMinimized` 后 `hide()`。托盘可用性每次动态检查（Windows 启动早期/Explorer 重启时可能暂无通知区域）；托盘不可用时回退为原生最小化到任务栏，并把重试接到图标显示后再收起。
+- **最小化语义**：macOS 点最小化后采用系统原生 Dock 行为，不在 `WindowStateChange` 事件中清除 `WindowMinimized` 或隐藏窗口，避免干扰 Cocoa 最小化动画而回弹/内容暂时不绘制；菜单栏仍提供状态和打开入口。Windows/其他平台最小化优先隐藏到托盘，托盘可用性每次动态检查（Windows 启动早期/Explorer 重启时可能暂无通知区域）；托盘不可用时保留原生最小化。各平台最小化期间进程与采集继续。
 - **关闭/退出语义**：沿用 D7。关闭(X)：采集中 macOS 隐藏、Windows 先干净停止采集再退出（不再拒绝关闭）；空闲退出。托盘菜单「退出」与 Cmd-Q 统一走「采集中先确认停止采集并退出」。
 - **托盘图标 = 状态 + 恢复入口**：
   - 颜色：灰=无会话/未登录、绿=已入会、红=断开/异常；悬停 tooltip 显示状态与会话标题。
@@ -181,7 +181,7 @@ boot → 无 device_token：链接登录 → 单会话主页
 - **首次收进托盘**：发一次 toast/气泡「会参谋已转入后台，点击托盘图标可找回」，可持久化「不再提示」。
 - **平台映射**：
   - Windows：`QSystemTrayIcon`（通知区域），窗口从任务栏移除。
-  - macOS：同一 `QSystemTrayIcon` 呈现为菜单栏图标；`setQuitOnLastWindowClosed(False)`；监听 Dock/应用激活（`applicationStateChanged`、`QEvent.ApplicationActivate`）恢复窗口。
+  - macOS：同一 `QSystemTrayIcon` 呈现为菜单栏图标；`setQuitOnLastWindowClosed(False)`；最小化/恢复由 Dock 原生处理。仅对采集中关闭后主动隐藏的窗口，监听 `applicationStateChanged` 恢复，不将原生最小化标记为隐藏到托盘。
   - D7 旧路径「采集中关窗 = hide() 后点 Dock 恢复」此前的恢复缺口，在本任务一并补齐。
   - 其他平台：generic 用 `QSystemTrayIcon` 兜底；`isSystemTrayAvailable()==false` 时回退为最小化到任务栏。
 - **图标资源**：现无图标，需新增三态图标（建议 `QPainter` 运行时绘制圆点+会话图形，避免多套位图）；Windows exe 的窗口/托盘图标另置静态 `.ico`。
@@ -202,7 +202,7 @@ boot → 无 device_token：链接登录 → 单会话主页
 - **macOS 签名**：`build.sh --require-signing` 使用稳定自签身份 `MeetingAdvisor Self-Signed`（CI 从 Secrets 导入临时 keychain；本地可用 `make-signing-cert.sh` 生成）。稳定签名保证 TCC 授权在自更新后仍归属同一应用。仍不公证；首次运行需右键打开绕过 Gatekeeper。
 - **自动更新分发**：`gui-release.yml` 发布 zip/exe 时生成 `latest.json`（`version`、各平台资产的 `url`/`sha256`/`size`、`notes_url`）。客户端从 `releases/latest/download/latest.json` 读取并在退出前自替换；服务端以 `--gui-min-supported` 独立配置强制门槛，不再读取本仓文件。
 - **Windows 打包**：`gui/windows/build.ps1` → PyInstaller onefile `MeetingAdvisor-<timestamp>.exe`（`recorder[windows]`：process_audio_capture 进程环回 + soundcard/uiautomation mic 门控），产物在 `gui/dist/windows/`。两端共用 `gui/launcher.py`。
-- **平台策略**：`src/gui/platforms/` 按 `sys.platform` 选择采集源、本地留存目录与关窗语义。macOS 采集中关窗=隐藏继续；Windows 采集中关窗=停止采集并退出；其他平台按隐藏处理（CI 用 generic 源）。最小化统一收进托盘/菜单栏（§6.5），无托盘环境回退为最小化到任务栏。
+- **平台策略**：`src/gui/platforms/` 按 `sys.platform` 选择采集源、本地留存目录、关窗语义和 `minimize_to_tray()`。macOS 采集中关窗=隐藏继续，最小化=原生 Dock；Windows 采集中关窗=停止采集并退出；其他平台按隐藏处理（CI 用 generic 源）。Windows/其他平台最小化优先收进托盘（§6.5），无托盘环境保留原生最小化。
 
 ## 8. 任务拆分
 
@@ -216,7 +216,7 @@ boot → 无 device_token：链接登录 → 单会话主页
 | G6a | 命令行形态验收 | 干净 venv + `python -m gui` 跑真实链路 | §10 阶段一取证 |
 | G6b | 打包验收 | PyInstaller .app + 文档 + 干净 Mac 实测 | §10 阶段二取证（重点 TCC/Gatekeeper/打包差异） |
 | G7 | Windows（后续） | recorder WASAPI loopback + win 打包 | 独立立项，不阻塞 G1–G6 |
-| G8 | 常驻托盘（v1.1） | `QSystemTrayIcon` + 三态图标 + 托盘菜单 + 最小化收进托盘 + 恢复/退出 + 首次提示；Win/mac 平台细节（§6.5） | Win/mac 手动最小化→托盘、单击恢复、右键菜单动作正确；采集中退出走确认收尾；无托盘环境回退任务栏 |
+| G8 | 常驻托盘（v1.1） | `QSystemTrayIcon` + 三态图标 + 托盘菜单 + 平台最小化策略 + 恢复/退出 + 首次提示；Win/mac 平台细节（§6.5） | macOS 原生最小化到 Dock，Windows 优先到托盘，恢复和菜单动作正确；采集中退出走确认收尾；无托盘环境保留原生最小化 |
 | G9 | 自动升级（v1.2） | `latest.json` + 版本决策/状态机 + 推荐/强制对话框 + 安装器 + 服务端 `--gui-policy` 版本门（§6.6） | 旧版收到 426 进入强制态；推荐升级可稍后；下载校验失败/替身失败可手动兜底；采集中不中断；替换后版本号更新（§7.2） |
 
 ## 9. 风险与显式接受项

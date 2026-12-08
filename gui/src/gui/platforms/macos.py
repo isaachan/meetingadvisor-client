@@ -37,6 +37,10 @@ def close_while_capturing() -> str:
     return 'hide'
 
 
+def minimize_to_tray() -> bool:
+    return False
+
+
 def _locate_bundle(executable):
     path = Path(executable).resolve()
     for parent in path.parents:

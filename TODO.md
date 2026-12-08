@@ -1,5 +1,7 @@
 # 待办
 
+- [x] **T28 · Windows 最小化不可用（窗口闪一下后保持原样）**（2026-12-08 完成）：见 [排查与修复计划](docs/plans/2026-12-08-windows-minimize.md)。移除 `WindowStateChange` 内撤销最小化并隐藏到托盘的逻辑，最小化改为系统原生（Windows 任务栏、macOS Dock）；应用激活不再自动恢复托盘平台隐藏的窗口，仅 macOS 关闭后由激活/Dock 恢复。gui 178 tests、ruff、pyright 通过；本机 macOS 无法复现 Windows 现象，Windows 真机待验收，未打包或发布。
+
 - [x] **T27 · 构建并打开更新状态隔离修复的 macOS 测试 App**（2026-12-08 完成）：从 `2c4099f` 构建 arm64 App，已正常退出旧测试进程并打开 `gui/dist/macos/MeetingAdvisor.app`（本地 0.1.3，包含 T26 修复）。`MeetingAdvisor Self-Signed` 签名、`codesign --verify --deep --strict` 通过；包内确认检查/结果/下载提示不再调用连接 `set_error`，新进程已启动。zip 同目录，旧包保留于临时构建目录；未发布。
 
 - [x] **T26 · 检查更新不影响连接圆圈**（2026-12-08 完成）：更新进度仅修改菜单文字，检查结果/失败/忙碌使用独立提示，不再读写连接错误，保留圆圈与托盘连接状态。合并重复检查并保留手动结果通知；覆盖灰/绿/红三种状态下手动/自动检查成功、失败、发现新版本及任务忙碌。gui 178 tests、ruff、pyright 通过；两端共用本修复，未重新打包或发布。

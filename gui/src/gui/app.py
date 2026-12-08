@@ -358,7 +358,6 @@ class MainWindow(QMainWindow):
         self.setWindowIcon(brand_icon())
         self.setFixedSize(WINDOW_SIDE, WINDOW_SIDE)
         self._hidden_to_tray = False
-        self._handling_minimize = False
         self._quit_pending = False
         self._quitting = False
         self._quit_ticks = 0
@@ -478,26 +477,6 @@ class MainWindow(QMainWindow):
         self.hide()
         self._after_hide()
 
-    def changeEvent(self, event):
-        """Keep native Dock minimization on macOS; use the tray elsewhere.
-
-        Clearing WindowMinimized from inside its own change event interferes
-        with Cocoa's miniaturization animation and can leave content unpainted.
-        """
-        if (event.type() == QEvent.Type.WindowStateChange and
-                self.isMinimized() and not self._handling_minimize and
-                platforms.minimize_to_tray() and
-                self.tray.ensure_visible()):
-            self._handling_minimize = True
-            try:
-                self.setWindowState(
-                    self.windowState() & ~Qt.WindowState.WindowMinimized)
-                self.hide()
-            finally:
-                self._handling_minimize = False
-            self._after_hide()
-        super().changeEvent(event)
-
     def eventFilter(self, obj, event):
         """Dock Quit / Cmd+Q share the tray's unconditional clean exit."""
         if (obj is self._app and event.type() == QEvent.Type.Quit and
@@ -524,7 +503,10 @@ class MainWindow(QMainWindow):
 
     def _on_app_state(self, state):
         # macOS：窗口隐藏后点 Dock 图标 / Cmd-Tab 回来时恢复窗口。
+        # Windows/其他托盘平台只从托盘恢复；在此自动显示会把最小化或
+        # 隐藏到托盘的窗口重新弹出来。
         if (state == Qt.ApplicationState.ApplicationActive and
+                not platforms.minimize_to_tray() and
                 self._hidden_to_tray and not self.isVisible()):
             self._show_from_tray()
 

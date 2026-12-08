@@ -27,6 +27,7 @@ KEY_DEFERRED_VERSION = 'deferred_update_version'
 
 # 首开免配置：未显式保存过地址时使用的默认会参谋服务器（docs/DEPLOYMENT.md）。
 DEFAULT_SERVER_URL = 'http://meetingadvisor-admin.nioint.com'
+DEFAULT_AUTO_CONNECT = True
 
 # 历史默认地址（域名拆分前）。命中的存量配置自动升级，避免客户端一直连旧域名。
 OBSOLETE_DEFAULT_SERVER_URLS = ('http://meeting-advisor.nioint.com',)
@@ -223,7 +224,12 @@ def normalize_server_url(url):
 def load_state(store):
     return {'server_url': store.get(KEY_SERVER_URL) or None,
             'device_token': store.get(KEY_DEVICE_TOKEN) or None,
-            'auto_connect': store.get(KEY_AUTO_CONNECT) == 'true'}
+            'auto_connect': auto_connect_enabled(store)}
+
+
+def auto_connect_enabled(store):
+    value = store.get(KEY_AUTO_CONNECT)
+    return DEFAULT_AUTO_CONNECT if value is None else value == 'true'
 
 
 def save_auto_connect(store, enabled):

@@ -34,6 +34,8 @@ class AppSmokeTests(unittest.TestCase):
         self._temp = tempfile.TemporaryDirectory()
         self.addCleanup(self._temp.cleanup)
         self.store = config_mod.MemoryConfigStore()
+        # Most cases exercise manual capture; fresh-install defaults are tested below.
+        config_mod.save_auto_connect(self.store, False)
         self.client = ScriptedClient()
         self.controller = Controller(
             self.store, client_factory=lambda: self.client,
@@ -56,6 +58,7 @@ class AppSmokeTests(unittest.TestCase):
         self.controller.do_boot()
 
     def test_first_login_and_settings(self):
+        self.store.delete(config_mod.KEY_AUTO_CONNECT)
         self.controller.do_boot()
         self.assertEqual(self.controller.state, 'login')
         self.assertIsInstance(self.window.stack.currentWidget(), LoginPage)
@@ -63,7 +66,7 @@ class AppSmokeTests(unittest.TestCase):
         self.window.tray.settings_action.trigger()
         self.assertTrue(self.window.settings_dialog.isVisible())
         self.assertIsInstance(self.window.stack.currentWidget(), LoginPage)
-        self.assertFalse(self.window.settings_page.auto_checkbox.isChecked())
+        self.assertTrue(self.window.settings_page.auto_checkbox.isChecked())
         self.assertEqual(self.controller.server_url, config_mod.DEFAULT_SERVER_URL)
 
     def test_boot_survives_login_network_error(self):
@@ -391,6 +394,12 @@ class AppSmokeTests(unittest.TestCase):
         self.controller.poll_capture_stats()
         self.controller.do_poll_sessions()
         self.assertIsNone(self.controller.job)
+
+    def test_auto_connects_by_default_without_a_saved_preference(self):
+        self.store.delete(config_mod.KEY_AUTO_CONNECT)
+        self.login_with_stored_token()
+        self.controller.do_poll_sessions()
+        self.assertIsNotNone(self.controller.job)
 
     def test_pause_stops_without_auto_resuming(self):
         config_mod.save_auto_connect(self.store, True)

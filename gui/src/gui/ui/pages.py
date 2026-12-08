@@ -4,7 +4,7 @@ from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (QCheckBox, QDialog, QHBoxLayout, QLabel,
                                QLineEdit, QPushButton, QVBoxLayout, QWidget)
 
-from ..config import DEFAULT_SERVER_URL
+from ..config import DEFAULT_AUTO_CONNECT, DEFAULT_SERVER_URL
 
 BASE_STYLE = '''
     QWidget { background: #f7f8fa; color: #263242; font-size: 14px; }
@@ -32,6 +32,7 @@ class SettingsPage(QWidget):
         self.url_edit.setPlaceholderText(DEFAULT_SERVER_URL)
         layout.addWidget(self.url_edit)
         self.auto_checkbox = QCheckBox('发现会话后自动连接')
+        self.auto_checkbox.setChecked(DEFAULT_AUTO_CONNECT)
         layout.addWidget(self.auto_checkbox)
         self.error_label = QLabel('')
         self.error_label.setStyleSheet('color: #c6504b')
@@ -171,7 +172,7 @@ class DashboardPage(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.session = None
-        self.auto_connect = False
+        self.auto_connect = DEFAULT_AUTO_CONNECT
         self.capturing = False
         self.connected = False
         self.offline = False

@@ -204,7 +204,7 @@ class Controller(QObject):
         sessions = snapshot['sessions']
         if len(sessions) != 1:
             self._auto_attempted_session_id = None
-        elif (self.store.get(config_mod.KEY_AUTO_CONNECT) == 'true' and
+        elif (config_mod.auto_connect_enabled(self.store) and
               sessions[0]['phase'] == 'running' and self.job is None and
               self.state in ('listing', 'capturing') and
               self._auto_attempted_session_id != sessions[0]['session_id']):

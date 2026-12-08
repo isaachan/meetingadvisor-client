@@ -28,7 +28,7 @@ class MemoryStoreTests(unittest.TestCase):
         store = config.MemoryConfigStore()
         self.assertEqual(config.load_state(store),
                          {'server_url': None, 'device_token': None,
-                          'auto_connect': False})
+                          'auto_connect': True})
         config.save_auto_connect(store, True)
         self.assertTrue(config.load_state(store)['auto_connect'])
         config.save_auto_connect(store, False)
@@ -234,7 +234,7 @@ class LegacyServiceMigrationTests(unittest.TestCase):
         config.migrate_legacy_service(store)
         self.assertEqual(config.load_state(store),
                          {'server_url': None, 'device_token': None,
-                          'auto_connect': False})
+                          'auto_connect': True})
 
     def test_migration_runs_once_so_cleared_credentials_stay_cleared(self):
         self.fake.items[(config.LEGACY_SERVICE, config.KEY_SERVER_URL)] = \

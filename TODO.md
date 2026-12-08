@@ -15,3 +15,5 @@
 - [x] **T13 · 构建并打开 macOS 自动更新测试 App**（2026-12-08 完成）：从 `fc00c9b` 建立 `/private/tmp/meetingadvisor-update-test.MfmrZV` worktree，仅在测试副本中设为 `0.1.1` 后构建 arm64 App；使用 `MeetingAdvisor Self-Signed` 签名，`codesign --verify --deep --strict` 通过，包内 metadata 确认为 `0.1.1`。已打开 `gui/dist/macos/MeetingAdvisor.app`，自动更新由用户手动执行；正式版本号未改。
 - [x] **T14 · 排查 macOS 升级后反复弹 Keychain 密码框**（2026-12-08 完成）：见 [排查记录](docs/plans/2026-12-08-macos-keychain-prompts.md)。两包签名身份及 DR 相同，但本机 Keychain partition 按构建 `cdhash` 授权，已确认「始终允许」分别记录了两包哈希；普通设置也存入独立密码条目，启动至少访问四项并重复读取，放大了提示次数。已记录配置拆分/缓存及 Developer ID 签名方向；本任务仅排查，未改实现或本机 ACL。
 - [x] **T15 · macOS 改用本地文件保存配置与设备凭据，升级不再触发 Keychain 授权**（2026-12-08 完成）：见 [实现计划与验证](docs/plans/2026-12-08-macos-file-config.md)；macOS 使用 Application Support 下分离的配置/凭据 JSON，目录 `700`、文件 `600`，缓存读取、同步及原子写入，不读取或清理旧 Keychain。首次需重新飞书登录并配置，后续启动复用文件；Windows 保留原存储。新增 9 项回归，gui 164 tests、ruff、pyright 通过；已同步 README/DESIGN，未发版或执行打包升级验收。
+- [x] **T16 · 自动连接默认勾选**（2026-12-08 完成）：未保存过开关时默认开启，保留用户显式关闭的选择；设置面板、主页和控制器统一使用默认值。增加缺省开关实际自动连接回归，gui 165 tests、ruff、pyright 通过。
+- [ ] **T17 · 设置面板增加「恢复默认」按钮**：恢复默认服务器和默认开启的自动连接，按「完成」保存；采集中保持服务器不可修改，补回归验证后提交。

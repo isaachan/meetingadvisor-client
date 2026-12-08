@@ -20,4 +20,4 @@
 - [x] **T18 · 修复 macOS 最小化回弹与状态圆圈暂时消失**（2026-12-08 完成）：见 [排查、实现与验证](docs/plans/2026-12-08-macos-minimize.md)。原生 Cocoa 窗口复现最小化回弹；macOS 改为系统原生 Dock 最小化，不再在状态事件内撤销最小化并隐藏。修复后两轮最小化/恢复状态正确，系统窗口截图确认圆圈可见；保留 Windows 托盘策略与采集中关窗隐藏恢复。gui 169 tests、ruff、pyright 通过；未重新打包。
 - [x] **T19 · 主窗口加宽并固定大小**（2026-12-08 完成）：主窗口统一固定为 320×220（逻辑像素），登录/状态页不再切换尺寸，禁止手动调整；登录状态文案允许换行。macOS 原生窗口截图确认标题栏完整显示「会参谋」，登录、状态页及调整尺寸尝试均保持固定大小；回归覆盖页面切换、窗口恢复与退出登录。gui 169 tests、ruff、pyright 通过；未重新打包。
 - [x] **T20 · 构建并打开最新 macOS 本地测试 App**（2026-12-08 完成）：从 `d4ae80c` 的实现构建 `gui/dist/macos/MeetingAdvisor.app`，包含 T12-T19 全部修改；包内版本为构建时的 `0.1.2`。`MeetingAdvisor Self-Signed` 签名、`codesign --verify --deep --strict` 通过；已打开并从启动日志确认运行。另有本地 zip 产物。本任务未执行发版；构建期间其他工作已提交 T21 的 0.1.3 版本变更，未混入本地包。
-- [ ] **T21 · 发布 gui-v0.1.3**：bump `gui/pyproject.toml` 到 0.1.3，触发 `GUI release`，验证产物与 `latest.json`（含 T12-T19 的更新安装器、文件凭据、默认自动连接、恢复默认、原生最小化、固定窗口等修复）。
+- [x] **T21 · 发布 gui-v0.1.3**（2026-12-08 完成）：`gui/pyproject.toml` 0.1.3，`GUI release` 成功；`gui-v0.1.3` 含 macOS/Windows 产物与 `latest.json`（不含 `min_supported`）；macOS SHA256 匹配、`codesign --verify --deep --strict` 通过；包含 T12-T19 的更新安装器、文件凭据、默认自动连接、恢复默认、原生最小化、固定窗口等修复。

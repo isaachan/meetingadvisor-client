@@ -1,15 +1,16 @@
 """System tray / menu-bar presence for the resident client (DESIGN §6.5).
 
 The tray icon carries the connection state (grey/green/red) so the app can
-live in the background without a taskbar/Dock window. Left click restores the
-window; the context menu exposes open/connect/disconnect/settings/quit.
+live in the background without a taskbar/Dock window. Left click (single or
+double) restores the window; right click pops the menu exposing
+open/connect/disconnect/settings/quit.
 """
 import sys
 from functools import lru_cache
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtGui import QColor, QCursor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 
 IDLE_COLOR = '#b7c0ca'
@@ -141,7 +142,11 @@ class TrayIcon(QObject):
         self.menu.addSeparator()
         self.quit_action = self.menu.addAction('退出')
         self.quit_action.triggered.connect(lambda: self.quit_requested.emit())
-        self.tray.setContextMenu(self.menu)
+        # Do not use setContextMenu(): on macOS it makes the status item pop
+        # the menu on left click while still emitting Trigger, so left click
+        # both opened the window and showed the menu. Handle every activation
+        # reason explicitly instead so left click opens and right click pops
+        # the menu consistently on macOS and Windows.
         self.tray.activated.connect(self._on_activated)
 
         self._retry_timer = QTimer(self)
@@ -174,6 +179,8 @@ class TrayIcon(QObject):
         if reason in (QSystemTrayIcon.ActivationReason.Trigger,
                       QSystemTrayIcon.ActivationReason.DoubleClick):
             self.open_requested.emit()
+        elif reason == QSystemTrayIcon.ActivationReason.Context:
+            self.menu.popup(QCursor.pos())
 
     def set_state(self, *, color, label, title='', capturing=False,
                   can_connect=False):

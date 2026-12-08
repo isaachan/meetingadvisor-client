@@ -69,6 +69,48 @@ class TrayTests(unittest.TestCase):
         self.assertTrue(icon.connect_action.isEnabled())
         self.assertFalse(icon.disconnect_action.isVisible())
 
+    def test_tray_does_not_assign_platform_context_menu(self):
+        icon = tray.TrayIcon()
+        self.addCleanup(icon.tray.hide)
+        self.addCleanup(icon._retry_timer.stop)
+        self.assertIsNone(icon.tray.contextMenu())
+
+    def test_left_click_and_double_click_open_only(self):
+        icon = tray.TrayIcon()
+        self.addCleanup(icon.tray.hide)
+        self.addCleanup(icon._retry_timer.stop)
+        opens = []
+        icon.open_requested.connect(lambda: opens.append(True))
+        with patch.object(icon.menu, 'popup') as popup:
+            icon._on_activated(tray.QSystemTrayIcon.ActivationReason.Trigger)
+            icon._on_activated(
+                tray.QSystemTrayIcon.ActivationReason.DoubleClick)
+            popup.assert_not_called()
+        self.assertEqual(len(opens), 2)
+
+    def test_right_click_pops_menu_without_opening(self):
+        icon = tray.TrayIcon()
+        self.addCleanup(icon.tray.hide)
+        self.addCleanup(icon._retry_timer.stop)
+        opens = []
+        icon.open_requested.connect(lambda: opens.append(True))
+        with patch.object(icon.menu, 'popup') as popup:
+            icon._on_activated(tray.QSystemTrayIcon.ActivationReason.Context)
+        popup.assert_called_once()
+        self.assertEqual(opens, [])
+
+    def test_middle_click_is_ignored(self):
+        icon = tray.TrayIcon()
+        self.addCleanup(icon.tray.hide)
+        self.addCleanup(icon._retry_timer.stop)
+        opens = []
+        icon.open_requested.connect(lambda: opens.append(True))
+        with patch.object(icon.menu, 'popup') as popup:
+            icon._on_activated(
+                tray.QSystemTrayIcon.ActivationReason.MiddleClick)
+        popup.assert_not_called()
+        self.assertEqual(opens, [])
+
     def test_update_menu_is_state_driven(self):
         icon = tray.TrayIcon()
         self.addCleanup(icon.tray.hide)

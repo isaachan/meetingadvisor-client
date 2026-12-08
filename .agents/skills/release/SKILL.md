@@ -1,45 +1,39 @@
 ---
 name: release
-description: Use when the user asks to 发布客户端 / 发 gui 版 / 发版 / 发布 0.1.x / release GUI. Bumps gui/pyproject.toml, triggers the GitHub Actions "GUI release" workflow, and verifies artifacts, latest.json and the macOS signature. Does not deploy server, change GUI_MIN_SUPPORTED, or edit published releases.
+description: Use when the user asks to 发布客户端 / 发 gui 版 / 发版 / 发布 0.1.x / release GUI. Bumps gui/pyproject.toml, writes release-notes/gui-vX.Y.Z.md, runs all recorder+gui checks, pushes to trigger the GitHub Actions "GUI release" workflow, and verifies artifacts, release notes body, latest.json and the macOS signature. Does not deploy server, change GUI_MIN_SUPPORTED, edit published releases, or write the release into TODO.md.
 ---
 
 # 客户端发版（release）
 
 ## 目标与边界
 
-把 `gui` 的新版本发布到 `isaachan/meetingadvisor-client`：
+把 `gui` 的新版本正式发布到 `isaachan/meetingadvisor-client`：
 
 - 版本唯一来源是 `gui/pyproject.toml`；
-- push 到 `main` 且该文件变化时，GitHub Actions `GUI release` 自动构建 Windows/macOS 并创建 `gui-v<version>` release；
-- 产物包含 `MeetingAdvisor-windows-x64-v<version>.exe`、`MeetingAdvisor-macos-arm64-v<version>.zip` 和 `latest.json`；
+- 版本说明唯一来源是 `release-notes/gui-vX.Y.Z.md`，workflow 用它作为 GitHub release body；
+- push 到 `main` 且 `gui/pyproject.toml` 变化时，GitHub Actions `GUI release` 先跑 `quality` 门槛，再构建 Windows/macOS 并创建 `gui-vX.Y.Z` release；
+- 产物包含 `MeetingAdvisor-windows-x64-vX.Y.Z.exe`、`MeetingAdvisor-macos-arm64-vX.Y.Z.zip` 和 `latest.json`；
 - `latest.json` 只含 `version`/`assets`/`notes_url`，**不含 `min_supported`**。
 
 明确不做：
 
 - 不部署 server，不改 server 的 `GUI_MIN_SUPPORTED`；
 - 不修改或删除已发布的 `gui-v*` tag/release；有问题就 bump 新版本；
-- 不手工编辑 release 资产或 `latest.json`。
+- 不手工编辑 release 资产或 `latest.json`；
+- **不把发版动作写进 `TODO.md`**；收尾只验证 GitHub 已正确发布。
 
 ## 前置
 
 - 当前仓库是 `isaachan/meetingadvisor-client`，默认分支 `main`，仓库 public。
 - 已配置 GitHub secrets：`MACOS_SIGNING_P12_BASE64`、`MACOS_SIGNING_PASSWORD`、`MACOS_SIGNING_IDENTITY`。
-- 本机有 `gh` 且已登录；有仓库根的 `.venv`（已安装 `gui[dev]` 与 `recorder`），或使用 `gui/.venv`。
-- 已阅读 `AGENTS.md` 和本仓 `TODO.md` 的流程。
+- 本机有 `gh` 且已登录；仓库根有 `.venv`（已安装 `recorder` 与 `gui[dev]`），或使用 `gui/.venv`。
+- 已阅读 `AGENTS.md` 和 `CONTRACT.md`；契约变更先改 server 仓并 bump。
 
 ## 执行流程
 
-### 0. 先写 TODO
+### 0. 预检
 
-在 `TODO.md` 增加一条任务，例如：
-
-```markdown
-- [ ] **Tn · 发布 gui-vX.Y.Z**：bump `gui/pyproject.toml`，触发 `GUI release`，验证产物与 `latest.json`。
-```
-
-文档-only 的 TODO commit 无需跑测试；也可以和最终代码一起提交。每完成一个任务 commit 一次。
-
-### 1. 预检
+在仓库根目录执行，任何一项不满足就停止并说明原因，不要自动绕过：
 
 ```bash
 ROOT=$(git rev-parse --show-toplevel)
@@ -47,63 +41,100 @@ cd "$ROOT"
 
 test "$(git branch --show-current)" = main || { echo 'not on main'; exit 1; }
 test -z "$(git status --porcelain)" || { echo 'working tree dirty'; exit 1; }
-
 git fetch origin
-git status -sb
-git log --oneline origin/main..HEAD
+git rev-list --left-right --count origin/main...HEAD   # behind 必须为 0
+LAST=$(git describe --tags --abbrev=0 --match 'gui-v*' 2>/dev/null || true)
+printf 'LAST=%s\n' "$LAST"
 ```
 
 规则：
 
-- 必须在 `main`；
-- 已跟踪文件必须干净；
-- 先 `git pull --ff-only` 或确认本地已包含 `origin/main`；
-- 有并发改动时先协调，不要覆盖别人的提交。
+- 必须在 `main`；已跟踪文件必须干净；
+- behind 必须为 0；ahead 可以大于 0，后面一起推送；
+- `LAST` 为空表示首个 tag。
 
-### 2. 本地验证
+### 1. 定版本
 
-在 `gui` 目录执行：
+默认 bump patch（`0.1.2` → `0.1.3`）；用户明确要求 minor/major 时照做。
 
 ```bash
-cd "$ROOT/gui"
+NEW=X.Y.Z
+LAST_VER="${LAST#gui-v}"
+python3 -c "import sys; a=tuple(map(int,sys.argv[1].split('.'))); b=tuple(map(int,sys.argv[2].split('.'))); sys.exit(0 if b>a else 1)" "$LAST_VER" "$NEW" \
+  || { echo "version $NEW is not greater than $LAST_VER"; exit 1; }
 
-../.venv/bin/ruff check src tests
-../.venv/bin/pyright --pythonpath ../.venv/bin/python
-QT_QPA_PLATFORM=offscreen ../.venv/bin/python -m unittest discover -s tests -v
+git rev-parse -q --verify "refs/tags/gui-v$NEW" && { echo 'local tag exists'; exit 1; }
+git ls-remote --tags origin "refs/tags/gui-v$NEW" | grep -q . && { echo 'remote tag exists'; exit 1; }
 ```
 
-说明：
+规则：目标版本必须严格大于上一 tag（server 的 `GUI_MIN_SUPPORTED` 按数值比较，避免版本倒挂）；本地/远端已存在同名 tag 时停止。
 
-- 如果 venv 在 `gui/.venv`，把 `../.venv/bin/` 换成 `.venv/bin/`，pyright 可省略 `--pythonpath`。
-- 本机 pyright 必须指向装有 PySide6 的 Python，否则会报大量 `reportMissingImports`；这不是代码错误。
-- 全绿后再改版本号。
+### 2. 收集变更
 
-### 3. bump 版本并提交
-
-编辑 `gui/pyproject.toml`：
-
-```toml
-[project]
-version = "X.Y.Z"
+```bash
+if [ -n "$LAST" ]; then RANGE="$LAST..HEAD"; else RANGE="HEAD"; fi
+git log --no-merges --pretty=format:'%h%x09%s' "$RANGE"
 ```
 
-默认 bump patch（例如 `0.1.0` → `0.1.1`）；用户明确要求 minor/major 时再照做。
+按 `feat` / `fix` / `refactor` / `test` / `docs` / `chore` / `perf` 分组，非规范 commit 归“其他”并改写成用户能看懂的描述；突出破坏性变更、契约/配置变更、需要手动覆盖安装的情况。
+
+### 3. 写版本说明
+
+```bash
+mkdir -p release-notes
+```
+
+按 `release-notes/TEMPLATE.md` 创建 `release-notes/gui-v$NEW.md`，至少包含：版本/commit/上一版本/时间、组件版本矩阵、变更分组、升级与迁移、已知问题、验证。写完把摘要给用户确认，再进入提交。
+
+### 4. bump 版本并提交
+
+编辑 `gui/pyproject.toml` 的 `[project] version`，只提交版本说明和版本 bump：
 
 ```bash
 cd "$ROOT"
-git diff -- gui/pyproject.toml
-git add gui/pyproject.toml
-git commit -m "chore(release): gui X.Y.Z (Tn)"
+git add gui/pyproject.toml "release-notes/gui-v$NEW.md"
+git status --porcelain        # 必须只含这两类文件
+git diff --cached --stat
+git commit -m "chore(release): gui $NEW"
+```
+
+不要夹带其他改动，不要 amend/rebase。
+
+### 5. 跑全量测试（在最终提交上）
+
+优先使用仓库根 `.venv`；若在 `gui/.venv` 则替换路径。
+
+```bash
+ROOT=$(git rev-parse --show-toplevel)
+VENV="$ROOT/.venv"
+
+for m in recorder gui; do
+  echo "== $m =="
+  (
+    cd "$ROOT/$m"
+    "$VENV/bin/ruff" check src tests
+    "$VENV/bin/pyright" --pythonpath "$VENV/bin/python"
+    QT_QPA_PLATFORM=offscreen "$VENV/bin/python" -m unittest discover -s tests -v
+  ) || exit 1
+done
+```
+
+规则：任何一项失败都停止，修复后重新提交并重跑，保证被测的树就是被 push/被 tag 的树。不要以“CI 会跑”为由跳过。
+
+### 6. push 触发构建
+
+```bash
+git fetch origin
+git rev-list --left-right --count origin/main...HEAD   # behind 必须为 0
 git push origin main
 ```
 
-push 后 `GUI release` 由 `gui/pyproject.toml` 路径触发。**不要**同时改 `latest.json` 或加 `min_supported`。
+push 后 `GUI release` 由 `gui/pyproject.toml` 路径触发，`check → quality → build → release`。**不要**同时改 `latest.json` 或加 `min_supported`。
 
-### 4. 观察 workflow
+### 7. 观察 workflow
 
 ```bash
 sleep 5
-gh run list -R isaachan/meetingadvisor-client --workflow "GUI release" --limit 3
 RUN_ID=$(gh run list -R isaachan/meetingadvisor-client --workflow "GUI release" \
   --limit 1 --json databaseId --jq '.[0].databaseId')
 gh run watch "$RUN_ID" -R isaachan/meetingadvisor-client --exit-status
@@ -115,59 +146,65 @@ gh run watch "$RUN_ID" -R isaachan/meetingadvisor-client --exit-status
 gh run view "$RUN_ID" -R isaachan/meetingadvisor-client --log-failed
 ```
 
-`check` 阶段如果发现 `gui-vX.Y.Z` 已存在会跳过构建；这通常意味着版本号没有真正 bump。
+- `check` 发现 `gui-vX.Y.Z` 已存在会跳过构建；通常意味着版本号没有真正 bump。
+- `quality` 失败会导致不出包、不建 release；修复后重新 bump/提交，不要为跳过测试而改门槛。
+- `check` 报 missing release-notes：说明 `release-notes/gui-vX.Y.Z.md` 没提交。
 
-### 5. 验证 release
+### 8. 验证 release
 
 ```bash
-gh release view "gui-vX.Y.Z" -R isaachan/meetingadvisor-client \
-  --json tagName,url,assets \
-  --jq '{tag:.tagName,url:.url,assets:[.assets[].name]}'
+gh release view "gui-v$NEW" -R isaachan/meetingadvisor-client \
+  --json tagName,url,assets,body --jq '{tag:.tagName,url:.url,assets:[.assets[].name]}'
 
-gh release download "gui-vX.Y.Z" -R isaachan/meetingadvisor-client \
+gh release download "gui-v$NEW" -R isaachan/meetingadvisor-client \
   -p latest.json -O /tmp/latest.json
 
-python3 - <<'PY'
+python3 - <<PY
 import json
 d = json.load(open('/tmp/latest.json'))
-assert d['version'] == 'X.Y.Z', d['version']
+assert d['version'] == '$NEW', d['version']
 assert 'min_supported' not in d
 assert set(d['assets']) == {'macos-arm64', 'windows-x64'}
 print('latest.json ok')
 PY
 ```
 
-macOS 产物要检查签名和 sha256：
+确认 release body 等于仓库内版本说明：
 
 ```bash
-rm -rf /tmp/ma-release && mkdir -p /tmp/ma-release
-gh release download "gui-vX.Y.Z" -R isaachan/meetingadvisor-client \
-  -p "MeetingAdvisor-macos-arm64-vX.Y.Z.zip" -O /tmp/ma-release/app.zip
+diff <(gh release view "gui-v$NEW" -R isaachan/meetingadvisor-client --json body --jq .body) \
+     "release-notes/gui-v$NEW.md"
+```
+
+确认 tag 指向被 push 的提交：
+
+```bash
+git rev-parse HEAD
+gh api repos/isaachan/meetingadvisor-client/git/ref/tags/gui-v$NEW --jq .object.sha
+```
+
+macOS 产物要检查签名和 sha256（下载前先清理同名旧文件或加 `--clobber`）：
+
+```bash
+rm -rf /tmp/ma-release && mkdir -p /tmp/ma-release && rm -f /tmp/latest.json
+gh release download "gui-v$NEW" -R isaachan/meetingadvisor-client \
+  -p latest.json -O /tmp/latest.json
+gh release download "gui-v$NEW" -R isaachan/meetingadvisor-client \
+  -p "MeetingAdvisor-macos-arm64-v$NEW.zip" -O /tmp/ma-release/app.zip
 shasum -a 256 /tmp/ma-release/app.zip   # 与 latest.json 的 macos-arm64.sha256 对比
 
 cd /tmp/ma-release
 unzip -q app.zip
 codesign --verify --deep --strict MeetingAdvisor.app
 codesign -dv --verbose=2 MeetingAdvisor.app 2>&1 | grep -E 'Identifier|Authority'
-```
-
-期望 `Authority=MeetingAdvisor Self-Signed`（或实际配置的 Developer ID）。`CFBundleShortVersionString` 可能是模板默认值，不要用它判断发版版本；以 release tag 和 `latest.json` 为准。
-
-最后确认公开地址：
-
-```bash
 curl -sL https://github.com/isaachan/meetingadvisor-client/releases/latest/download/latest.json | head -5
 ```
 
-### 6. 收尾
+期望 `Authority=MeetingAdvisor Self-Signed`（或实际配置的 Developer ID）。`CFBundleShortVersionString` 可能是模板默认值，以 release tag 和 `latest.json` 为准。
 
-把 TODO 任务标为 `[x]`，记录发布结果、版本号和验证结论，然后：
+### 9. 收尾
 
-```bash
-git add TODO.md
-git commit -m "docs(todo): mark gui X.Y.Z released (Tn)"
-git push origin main
-```
+只确认 GitHub 已正确发布：资产齐全、`latest.json` 正确、release body 等于 `release-notes/gui-vX.Y.Z.md`、tag 指向预期 commit、macOS 签名通过。**不要**在本流程里改 `TODO.md` 或追加发版记录。
 
 ## 失败处理
 
@@ -182,13 +219,12 @@ git push origin main
 - 症状：`Import` 成功（`1 identity imported`），但 `security find-identity -v -p codesigning` 返回 0。
 - 原因：证书是**未受信任的自签名证书**（`CSSMERR_TP_NOT_TRUSTED`）。`-v` 只列受信任身份。
 - 处理：`build.sh` 必须用 `security find-identity -p codesigning`（不带 `-v`）解析 identity；当前实现已包含此逻辑，并用 `sed -n 's/.*"\([^"]*\)".*/\1/p'` 正确去掉 `(CSSMERR...)` 后缀。
-- secret `MACOS_SIGNING_IDENTITY` 必须等于证书 CN，当前为 `MeetingAdvisor Self-Signed`。值不对时 `build.sh` 会告警并回退到已安装的 `Developer ID Application:` 或 `MeetingAdvisor Self-Signed` 身份。
+- secret `MACOS_SIGNING_IDENTITY` 必须等于证书 CN，当前为 `MeetingAdvisor Self-Signed`。
 
 ### 身份找不到 / `codesign: no identity found`
 
 - 检查 `MACOS_SIGNING_IDENTITY` 是否与证书 CN 完全一致（大小写、空格、连字符）。
 - CI 的 `Inspect macOS signing identity` 会打印 subject/issuer/有效期/EKU；用它确认证书类型和是否过期。
-- 如果证书本身不是 Code Signing 或已过期，重新导出正确的 `.p12`（含私钥）并更新三个 secrets。
 
 ### 构建失败但没有 release
 

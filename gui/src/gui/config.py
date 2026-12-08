@@ -2,9 +2,19 @@
 
 The device_token is a *device credential* (CONTRACT_ADVISOR_API §8), not a
 user OAuth token; the red line "user credentials never leave the cloud" is
-unchanged. Storage goes through the OS keychain (macOS Keychain / Windows
-Credential Manager via keyring); nothing is written to plain files.
+unchanged. macOS uses private local JSON files so app updates never require
+Keychain authorization. Other platforms retain the keyring-backed store.
 """
+
+import json
+import logging
+import os
+import sys
+import tempfile
+import threading
+from pathlib import Path
+
+LOG = logging.getLogger(__name__)
 
 SERVICE = 'gui'
 LEGACY_SERVICE = 'macos-gui'  # 2026-11-23 模块更名前的服务名；仅用于一次性迁移读取
@@ -36,6 +46,87 @@ class MemoryConfigStore:
 
     def delete(self, key):
         self.values.pop(key, None)
+
+
+class FileConfigStore:
+    """Cached local settings and device credentials, with private atomic writes.
+
+    This deliberately never imports keyring or migrates its old entries. The
+    first launch after switching storage requires a fresh browser login.
+    """
+
+    def __init__(self, root: Path):
+        self.root = Path(root)
+        if self.root.is_symlink():
+            raise OSError('配置目录不能是符号链接')
+        self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self.root.chmod(0o700)
+        self._config_path = self.root / 'config.json'
+        self._credentials_path = self.root / 'credentials.json'
+        self._lock = threading.Lock()
+        self._values = {
+            self._config_path: self._read(self._config_path),
+            self._credentials_path: self._read(self._credentials_path),
+        }
+
+    def _read(self, path: Path) -> dict[str, str]:
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        except FileNotFoundError:
+            return {}
+        with os.fdopen(fd, 'r', encoding='utf-8') as handle:
+            os.fchmod(handle.fileno(), 0o600)
+            try:
+                values = json.load(handle)
+            except (ValueError, UnicodeDecodeError):
+                LOG.warning('invalid configuration file: %s', path.name)
+                return {}
+        if not isinstance(values, dict):
+            LOG.warning('invalid configuration file: %s', path.name)
+            return {}
+        return {key: value for key, value in values.items()
+                if isinstance(key, str) and isinstance(value, str)
+                and self._path_for(key) == path}
+
+    def _path_for(self, key):
+        return self._credentials_path if key == KEY_DEVICE_TOKEN else self._config_path
+
+    def _write(self, path, values):
+        fd, name = tempfile.mkstemp(prefix=f'.{path.name}.', dir=self.root)
+        temporary = Path(name)
+        try:
+            with os.fdopen(fd, 'w', encoding='utf-8') as handle:
+                json.dump(values, handle, ensure_ascii=False, indent=2)
+                handle.write('\n')
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temporary, path)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+    def get(self, key):
+        with self._lock:
+            return self._values[self._path_for(key)].get(key)
+
+    def set(self, key, value):
+        if not isinstance(key, str) or not isinstance(value, str):
+            raise ValueError('configuration keys and values must be strings')
+        with self._lock:
+            path = self._path_for(key)
+            values = dict(self._values[path])
+            values[key] = value
+            self._write(path, values)
+            self._values[path] = values
+
+    def delete(self, key):
+        with self._lock:
+            path = self._path_for(key)
+            if key not in self._values[path]:
+                return
+            values = dict(self._values[path])
+            del values[key]
+            self._write(path, values)
+            self._values[path] = values
 
 
 class KeyringConfigStore:
@@ -70,8 +161,11 @@ class KeyringConfigStore:
 
 
 def default_store():
-    store = KeyringConfigStore()
-    migrate_legacy_service(store)
+    if sys.platform == 'darwin':
+        store = FileConfigStore(Path.home() / 'Library' / 'Application Support' / 'gui')
+    else:
+        store = KeyringConfigStore()
+        migrate_legacy_service(store)
     upgrade_obsolete_default_url(store)
     return store
 

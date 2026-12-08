@@ -31,6 +31,7 @@ GUI 客户端 = recorder 的图形分发形态：**同样的采集与上行能�
 | D8 | 托盘/常驻形态 | v1.1 做：定位为后台常驻程序，最小化＝收进托盘（macOS 为菜单栏图标），不占任务栏/程序坞；图标颜色反映状态，单击恢复窗口，右键菜单含打开/连接·断开/设置/退出；关闭与退出沿用 D7。详见 §6.5 |
 | D9 | 命名 | 目录与 Python 包名于 2026-11-23 由 `macos-gui`/`macos_gui` 统一更名为 `gui`/`gui`（跨平台形态）。2026-11-24 将 `windows-gui/` 合并进 `gui/`：平台构建脚本在 `gui/macos/`、`gui/windows/`，平台差异集中在 `src/gui/platforms/`；共用 `gui/launcher.py` |
 | D10 | 升级（2026-12-04，2026-12-05 调整） | 服务端以 `--gui-min-supported` / `GUI_MIN_SUPPORTED` 对 `/gui/*` 做硬门（426 `upgrade_required`）；客户端启动后、每 4 小时与托盘手动检查 GitHub `latest.json`，推荐升级可稍后，强制升级模态不可关闭；`latest.json` 不含 `min_supported`；下载/校验/替换在专用线程与安装器中完成，退出前交接（§6.6） |
+| D11 | macOS 本地存储（2026-12-08） | 内部自签名 App 的 Keychain partition 按构建哈希授权，升级会重新提示；改用 Application Support 下的私有 JSON 文件，普通设置与设备凭据分开，首次重新登录，不读取旧 Keychain；Windows 保留 Credential Manager。方案与验收见 [T15](../docs/plans/2026-12-08-macos-file-config.md) |
 
 ## 3. 架构
 
@@ -41,7 +42,7 @@ GUI 客户端 = recorder 的图形分发形态：**同样的采集与上行能�
 │  ├─ core api/login/poller/config      │◄─┼─┼─ login/start·poll·sessions·   │ │
 │  ├─ capture (import recorder)         │   │  │  logout + devices 表          │ │
 │  │   └─ SCK helper 子进程(Swift)      │   │  └─► auth /authorize/* /status  │ │
-│  └─ keyring: server_url, device_token │   │  auth(凭据库, user token 不出云) │ │
+│  └─ config store: settings + token   │   │  auth(凭据库, user token 不出云) │ │
 │         │ ws://host:8400/ingest       │   └──────────────────────────────────┘ │
 └─────────┴──────────────────────────────┘   （bot/ingest/stt/gateway 链路不变）
 ```
@@ -73,7 +74,8 @@ GUI                    advisor /gui                auth                     飞�
 
 - **发现式登录**：auth 现契约要求 state 预绑定 open_id（防串换）。GUI 场景 open_id 恰是待发现项 → v1.2 允许 `intent:"gui:login"` 时 `open_id` 缺省，回调后 user_info 的 open_id **采纳**为主体；其他 intent 仍严格绑定校验。
 - **额外收益**：登录申请的 scopes 即日历读取 + offline_access，登录同时完成 OAuth 凭据托管——之后小A 说「入会」不会再收到授权链接。
-- device_token：`dt-` 前缀 + ≥32B urlsafe 随机；advisor 只存哈希（devices 表：`token_sha256, open_id, created_at, last_seen_at`）；本地存 Keychain（Windows 走 Credential Manager，同 keyring 接口）。v1 无 TTL，退出登录/服务端清理即失效。
+- device_token：`dt-` 前缀 + ≥32B urlsafe 随机；advisor 只存哈希（devices 表：`token_sha256, open_id, created_at, last_seen_at`）；macOS 存 `~/Library/Application Support/gui/credentials.json`（`600`，父目录 `700`，不加密），普通设置单独存 `config.json`；Windows 走 Credential Manager。v1 无 TTL，退出登录/服务端清理即失效。
+- macOS 存储不依赖 App 路径、版本号或签名哈希，运行时不调用 Keychain。首次切换不迁移旧 Keychain 数据，重新登录并配置；后续升级保留文件与登录。凭据读写在进程内缓存并同步，写入采用私有临时文件及原子替换；写入失败保留原文件和缓存。当前用户下其他程序可读取凭据，这是内部部署明确接受的取舍。
 - 防冒领：领 token 需同时持有 `device_code`（仅在 GUI）与完成 OAuth 的 `state`（仅登录链路），两者均随机一次性、TTL 10 min。
 - 顶栏常显身份 "Kai Han (kai.han@nio.com)"——用错账号时列表为空可自解释。
 
@@ -112,7 +114,7 @@ GUI                    advisor /gui                auth                     飞�
 ### 5.3 DEPLOYMENT v0.5
 
 - §2 组件表新增：advisor GUI 面 `https://<域名>/gui/*`（反代 → 127.0.0.1:8380），GUI/浏览器可达。对外入口由两个变**三个**（OAuth 回调、ingest WS、GUI API）。
-- §3 凭据表新增：device_token（laptop Keychain 明文 + advisor devices 表哈希；非用户 OAuth 凭据，泄露影响面见 §9）。
+- §3 凭据表新增：device_token（laptop 本地存储：macOS 私有文件、Windows Credential Manager；advisor devices 表哈希；非用户 OAuth 凭据，泄露影响面见 §9）。
 - §1 节点表「组织者 laptop」承载由 `recorder` 更新为 `recorder / gui（GUI 分发形态）`。
 
 ## 6. GUI 设计
@@ -127,7 +129,7 @@ gui/
   windows/build.ps1       # Windows 单文件 exe 构建脚本
   src/gui/
     __main__.py           # python -m gui 入口
-    config.py             # server_url/device_token 读写（keyring + QSettings 兜底）
+    config.py             # macOS 私有 JSON；其他平台 keyring，缺后端时内存兜底
     api.py                # /gui/* 客户端（stdlib urllib，超时/线性退避）
     login.py              # device-flow 控制器（poll 循环、token 落库）
     sessions.py           # 会话轮询器（QTimer，空闲 10s / 采集中 5s）

@@ -90,7 +90,10 @@ GUI 只在本地写诊断日志，不上报远端。默认目录：
 
 ## 本地凭据
 
-- `device_token`（设备凭据，非用户 OAuth token）：macOS Keychain / Windows Credential Manager（经 keyring）；无后端环境自动退化为内存。
+- **macOS**：`~/Library/Application Support/gui/config.json` 保存普通设置，`credentials.json` 仅保存 `device_token`（设备凭据，非用户 OAuth token）。目录权限 `700`，两个文件权限 `600`；写入采用原子替换，读取在进程内缓存。文件位于 App 外，覆盖安装和自动更新后继续保留。
+- macOS 运行时不再读写 Keychain，包括旧服务名迁移及条目清理。首次切换到文件存储需要重新进行飞书登录；自定义服务器地址、自动连接等设置需重新设置。后续升级沿用已保存的登录与设置，不会因配置或设备凭据访问弹出 Keychain 密码框。
+- macOS 凭据文件不加密；当前用户下的其他程序可能读取设备凭据。文件权限用于隔离其他系统用户，这是内部使用场景已接受的取舍。旧 Keychain 条目保留但不再使用。
+- **Windows**：继续使用 Credential Manager（经 keyring）；其他平台也沿用 keyring，无后端环境自动退化为内存。
 - 用户 OAuth token 永不出云端（红线，见 CONTRACT_AUTH §1）。
 
 ## 开发

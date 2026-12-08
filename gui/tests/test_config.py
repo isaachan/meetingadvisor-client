@@ -1,5 +1,10 @@
+import json
+import os
+import stat
 import sys
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from gui import config
@@ -83,6 +88,118 @@ class _FakeKeyring:
         self.items.pop((service, key), None)
 
 
+@unittest.skipIf(os.name == 'nt', 'macOS file store requires POSIX permissions')
+class FileStoreTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name) / 'gui'
+
+    def test_settings_and_credentials_persist_separately_across_restarts(self):
+        store = config.FileConfigStore(self.root)
+        config.save_server_url(store, 'https://advisor.internal/')
+        config.save_device_token(store, 'dt-test')
+        config.save_auto_connect(store, True)
+        config.mark_tray_hint_shown(store)
+        config.save_deferred_version(store, '0.1.9')
+        settings = json.loads((self.root / 'config.json').read_text())
+        credentials = json.loads((self.root / 'credentials.json').read_text())
+        self.assertNotIn(config.KEY_DEVICE_TOKEN, settings)
+        self.assertEqual(credentials, {config.KEY_DEVICE_TOKEN: 'dt-test'})
+        restarted = config.FileConfigStore(self.root)
+        self.assertEqual(config.load_state(restarted), {
+            'server_url': 'https://advisor.internal',
+            'device_token': 'dt-test', 'auto_connect': True})
+        self.assertTrue(config.tray_hint_shown(restarted))
+        self.assertEqual(config.deferred_version(restarted), '0.1.9')
+
+    def test_private_permissions_even_with_permissive_umask_and_existing_files(self):
+        self.root.mkdir(mode=0o755)
+        settings = self.root / 'config.json'
+        settings.write_text('{}')
+        settings.chmod(0o644)
+        old_umask = os.umask(0)
+        try:
+            store = config.FileConfigStore(self.root)
+            config.save_device_token(store, 'dt-test')
+            config.save_server_url(store, 'https://advisor.internal')
+        finally:
+            os.umask(old_umask)
+        self.assertEqual(stat.S_IMODE(self.root.stat().st_mode), 0o700)
+        for name in ('config.json', 'credentials.json'):
+            self.assertEqual(stat.S_IMODE((self.root / name).stat().st_mode), 0o600)
+        self.assertEqual(sorted(p.name for p in self.root.iterdir()),
+                         ['config.json', 'credentials.json'])
+
+    def test_logout_persists_and_keeps_settings(self):
+        store = config.FileConfigStore(self.root)
+        config.save_server_url(store, 'https://advisor.internal')
+        config.save_device_token(store, 'dt-test')
+        config.clear_device_token(store)
+        restarted = config.FileConfigStore(self.root)
+        self.assertIsNone(restarted.get(config.KEY_DEVICE_TOKEN))
+        self.assertEqual(restarted.get(config.KEY_SERVER_URL), 'https://advisor.internal')
+
+    def test_failed_write_preserves_previous_file_and_cached_token(self):
+        store = config.FileConfigStore(self.root)
+        config.save_device_token(store, 'dt-old')
+        with mock.patch('gui.config.os.replace', side_effect=OSError('disk error')):
+            with self.assertRaises(OSError):
+                config.save_device_token(store, 'dt-new')
+            with self.assertRaises(OSError):
+                config.clear_device_token(store)
+        self.assertEqual(store.get(config.KEY_DEVICE_TOKEN), 'dt-old')
+        self.assertEqual(config.FileConfigStore(self.root).get(config.KEY_DEVICE_TOKEN),
+                         'dt-old')
+        self.assertEqual([p.name for p in self.root.iterdir()], ['credentials.json'])
+
+    def test_reads_use_cache(self):
+        store = config.FileConfigStore(self.root)
+        config.save_device_token(store, 'dt-test')
+        with mock.patch('gui.config.os.open', side_effect=AssertionError('extra read')):
+            self.assertEqual(store.get(config.KEY_DEVICE_TOKEN), 'dt-test')
+            self.assertEqual(store.get(config.KEY_DEVICE_TOKEN), 'dt-test')
+
+    def test_invalid_files_reset_without_logging_contents(self):
+        self.root.mkdir()
+        for invalid in ('{"device_token": "dt-secret"', '[]', '\ufffd'):
+            with self.subTest(invalid=invalid):
+                (self.root / 'credentials.json').write_text(invalid)
+                with self.assertLogs('gui.config', level='WARNING') as logs:
+                    store = config.FileConfigStore(self.root)
+                self.assertIsNone(store.get(config.KEY_DEVICE_TOKEN))
+                self.assertNotIn('dt-secret', str(logs.output))
+
+    def test_rejects_symlinked_credentials_without_changing_target(self):
+        self.root.mkdir()
+        target = self.root.parent / 'other.json'
+        target.write_text('{}')
+        target.chmod(0o644)
+        (self.root / 'credentials.json').symlink_to(target)
+        with self.assertRaises(OSError):
+            config.FileConfigStore(self.root)
+        self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o644)
+
+    def test_macos_default_store_skips_keyring_and_retains_login_on_next_launch(self):
+        keyring = mock.Mock()
+        with mock.patch('gui.config.sys.platform', 'darwin'), \
+                mock.patch('gui.config.Path.home', return_value=self.root.parent), \
+                mock.patch.dict(sys.modules, {'keyring': keyring}), \
+                mock.patch('gui.config.migrate_legacy_service') as migrate:
+            first = config.default_store()
+            self.assertIsInstance(first, config.FileConfigStore)
+            self.assertIsNone(config.load_state(first)['device_token'])
+            config.save_device_token(first, 'dt-new-login')
+            config.save_auto_connect(first, True)
+            restarted = config.default_store()
+            self.assertEqual(config.load_state(restarted)['device_token'], 'dt-new-login')
+            self.assertTrue(config.load_state(restarted)['auto_connect'])
+            config.clear_device_token(restarted)
+            self.assertIsNone(config.load_state(config.default_store())['device_token'])
+            migrate.assert_not_called()
+            self.assertEqual(keyring.mock_calls, [])
+
+
 class LegacyServiceMigrationTests(unittest.TestCase):
     def setUp(self):
         self.fake = _FakeKeyring()
@@ -142,7 +259,9 @@ class LegacyServiceMigrationTests(unittest.TestCase):
     def test_default_store_upgrades_obsolete_default_url(self):
         old = config.OBSOLETE_DEFAULT_SERVER_URLS[0]
         self.fake.items[(config.SERVICE, config.KEY_SERVER_URL)] = old
-        store = config.default_store()
+        with mock.patch('gui.config.sys.platform', 'win32'):
+            store = config.default_store()
+        self.assertIsInstance(store, config.KeyringConfigStore)
         self.assertEqual(store.get(config.KEY_SERVER_URL), config.DEFAULT_SERVER_URL)
 
     def test_keeps_custom_server_url(self):

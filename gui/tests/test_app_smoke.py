@@ -2,6 +2,7 @@
 import os
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
@@ -87,6 +88,25 @@ class AppSmokeTests(unittest.TestCase):
         self.assertIsNone(self.controller.do_poll_sessions())
         self.assertEqual(self.controller.state, 'login')
         self.assertIsNone(config_mod.load_state(self.store)['device_token'])
+
+    @unittest.skipIf(os.name == 'nt', 'macOS file store requires POSIX permissions')
+    def test_file_store_login_survives_restart_and_revocation_clears_disk(self):
+        root = Path(self._temp.name) / 'config'
+        self.controller.store = config_mod.FileConfigStore(root)
+        self.controller.do_boot()
+        self.assertEqual(self.controller.state, 'login')
+        self.client.poll_result = {'status': 'completed', 'device_token': 'dt-file',
+                                   'user': {'open_id': 'ou_A'}}
+        self.controller.do_login_tick()
+        restarted = Controller(config_mod.FileConfigStore(root),
+                               client_factory=lambda: self.client)
+        restarted.do_boot()
+        self.assertEqual(restarted.state, 'listing')
+        self.assertEqual(restarted.token, 'dt-file')
+        self.client.sessions_error = ApiError(401, 'bad_token', 'x')
+        restarted.do_poll_sessions()
+        self.assertEqual(restarted.state, 'login')
+        self.assertIsNone(config_mod.FileConfigStore(root).get(config_mod.KEY_DEVICE_TOKEN))
 
     def test_login_start_upgrade_required_enters_update_state(self):
         self.client.start_error = ApiError(426, 'upgrade_required', 'x',

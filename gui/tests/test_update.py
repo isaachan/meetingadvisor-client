@@ -3,6 +3,7 @@ import hashlib
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from gui import config as config_mod
 from gui.update_client import UpdateError
@@ -170,6 +171,31 @@ class UpdaterTests(unittest.TestCase):
         updater._run_download({'kind': KIND_FORCED, 'asset': {'name': 'pkg.bin'}})
         self.assertEqual(updater.state, 'failed')
         self.assertEqual(failed[0]['stage'], 'download')
+
+    def test_default_installer_prepares_and_commits_with_same_instance(self):
+        updater = self.make_updater(installer=None)
+        ready = []
+        updater.ready.connect(ready.append)
+        decision = {'kind': KIND_RECOMMENDED, 'version': '0.1.6',
+                    'asset': {'name': 'pkg.bin'}}
+        with patch('gui.update.platforms.installer',
+                   return_value=self.installer) as factory:
+            updater._run_download(decision)
+            self.assertEqual(updater.state, 'ready')
+            self.assertEqual(len(ready), 1)
+            self.assertEqual(self.installer.prepared,
+                             [Path(self._temp.name) / 'pkg.bin'])
+            updater.commit()
+            self.assertEqual(self.installer.commits, 1)
+            factory.assert_called_once_with()
+
+    def test_injected_installer_does_not_create_default(self):
+        updater = self.make_updater()
+        with patch('gui.update.platforms.installer') as factory:
+            updater.download_now({'asset': {'name': 'pkg.bin'}})
+            updater.commit()
+            factory.assert_not_called()
+        self.assertEqual(self.installer.commits, 1)
 
     def test_defer_roundtrip(self):
         updater = self.make_updater()

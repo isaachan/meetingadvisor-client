@@ -175,7 +175,7 @@ class Updater(QObject):
 
     def _installer_or_default(self):
         if self._installer is None:
-            raise UpdateError('本平台不支持自动更新')
+            self._installer = platforms.installer()
         return self._installer
 
     def _set_state(self, state):

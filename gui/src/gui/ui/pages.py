@@ -97,6 +97,7 @@ class LoginPage(QWidget):
         self.link_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.link_label)
         self.status_label = QLabel('等待授权…')
+        self.status_label.setWordWrap(True)
         self.status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.status_label)
         buttons = QHBoxLayout()

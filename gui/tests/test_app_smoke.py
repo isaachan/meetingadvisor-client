@@ -20,7 +20,7 @@ from gui import config as config_mod
 from gui.api import ApiError, NetworkError
 
 if PYSIDE_READY:
-    from gui.app import Controller, MainWindow
+    from gui.app import WINDOW_SIZE, Controller, MainWindow
     from gui.ui.pages import DashboardPage, LoginPage, StatusOrb
 
 
@@ -468,17 +468,31 @@ class AppSmokeTests(unittest.TestCase):
         self.assertFalse(config_mod.load_state(self.store)['auto_connect'])
         self.assertTrue(self.window.dashboard_page.connect_button.isHidden())
 
-    def test_monitor_window_wraps_the_orb(self):
+    def test_main_window_keeps_fixed_size_across_login_monitor_and_restore(self):
         self.window.show()
+        initial_size = self.window.size()
+        self.assertEqual((initial_size.width(), initial_size.height()), WINDOW_SIZE)
+        self.assertEqual(self.window.windowTitle(), '会参谋')
         self.controller.do_boot()
-        self.assertGreaterEqual(self.window.width(), 300)
+        self.assertEqual(self.window.size(), initial_size)
         self.login_with_stored_token()
         self.controller.do_poll_sessions()
-        self.assertLessEqual(self.window.width(), 140)
-        self.assertLessEqual(self.window.height(), 140)
+        self.assertEqual(self.window.size(), initial_size)
+        self.window.resize(600, 400)
+        self.assertEqual(self.window.size(), initial_size)
+        self.assertEqual(self.window.minimumSize(), initial_size)
+        self.assertEqual(self.window.maximumSize(), initial_size)
+        self.window.hide()
+        self.window._show_from_tray()
+        self.app.processEvents()
+        self.assertEqual(self.window.size(), initial_size)
         page = self.window.dashboard_page
+        self.assertTrue(page.orb.isVisible())
         self.assertTrue(page.status_label.isHidden())
         self.assertTrue(page.connect_button.isHidden())
+        self.controller.do_logout()
+        self.assertEqual(self.controller.state, 'login')
+        self.assertEqual(self.window.size(), initial_size)
 
     def test_close_hides_while_connected(self):
         self.login_with_stored_token()

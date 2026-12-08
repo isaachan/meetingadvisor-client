@@ -35,8 +35,7 @@ UPDATE_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000
 UPDATE_CHECK_DELAY_MS = 3_000
 RELEASES_URL = ('https://github.com/isaachan/meetingadvisor-client'
                 '/releases')
-LOGIN_WINDOW_SIZE = (380, 220)
-MONITOR_WINDOW_SIZE = (120, 120)
+WINDOW_SIZE = (320, 220)
 
 
 def _qt_app():
@@ -348,6 +347,7 @@ class MainWindow(QMainWindow):
         self.controller = controller
         self.setWindowTitle('会参谋')
         self.setWindowIcon(brand_icon())
+        self.setFixedSize(*WINDOW_SIZE)
         self._hidden_to_tray = False
         self._handling_minimize = False
         self._quit_pending = False
@@ -838,20 +838,9 @@ class MainWindow(QMainWindow):
             return
         self.settings_dialog.hide()
         if state == 'login':
-            if self.stack.indexOf(self.login_page) < 0:
-                self.stack.addWidget(self.login_page)
             self.stack.setCurrentWidget(self.login_page)
-            self.setMinimumSize(0, 0)
-            self.resize(*LOGIN_WINDOW_SIZE)
         else:
             self.stack.setCurrentWidget(self.dashboard_page)
-            # The login page keeps the stack wide; detach it while the compact
-            # monitor is showing so the window can wrap the orb.
-            if self.stack.indexOf(self.login_page) >= 0:
-                self.stack.removeWidget(self.login_page)
-            self.setMinimumSize(0, 0)
-            self.stack.updateGeometry()
-            self.resize(*MONITOR_WINDOW_SIZE)
         if state == 'login':
             self._login_timer.start()
             if self.controller.job is not None:
@@ -941,7 +930,6 @@ def run(argv=None):
     app.setWindowIcon(brand_icon())
     controller = Controller(config_mod.default_store())
     window = MainWindow(controller)
-    window.resize(*LOGIN_WINDOW_SIZE)
     window.show()
     controller.do_boot()
     code = app.exec()

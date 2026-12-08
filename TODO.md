@@ -1,5 +1,7 @@
 # 待办
 
+- [x] **T24 · 构建并打开关闭行为调整后的 macOS 本地测试 App**（2026-12-08 完成）：从 `2b6cd78` 实现构建 arm64 App，已放置并打开 `gui/dist/macos/MeetingAdvisor.app`（本地 0.1.3，包含 T22/T23）。`MeetingAdvisor Self-Signed` 签名、`codesign --verify --deep --strict` 通过，并从 PyInstaller 包内确认 T23 逻辑；启动进程与日志已确认。另有同目录 zip，旧本地产物保留于临时构建目录；未发布。
+
 - [x] **T23 · 关窗保持后台运行，显式退出无需确认**（2026-12-08 完成）：见 [实现与验证](docs/plans/2026-12-08-close-to-background.md)。macOS/Windows 主窗口 × 始终隐藏并保持连接；无托盘时退回任务栏最小化。Dock/托盘「退出」与 Cmd+Q 无需确认，停止连接并最多等待 6 秒；重复退出不跳过清理，清理期间禁止新连接。gui 175 tests、ruff、pyright 通过，macOS 原生关窗/恢复/退出及两轮最小化回归通过；Windows 待真机验收。未重新打包或发布。
 
 - [x] **T22 · 主窗口缩窄为固定正方形**（2026-12-08 完成）：主窗口外框（含标题栏）固定为 240×240 逻辑像素，按原生边框计算客户区（macOS 为 240×208）；原生截图确认完整标题及正方形外观，两轮最小化/恢复正常。gui 169 tests、ruff、pyright 通过；已重建、验证自签名并打开 `gui/dist/macos/MeetingAdvisor.app`（本地版本 0.1.3，包含本调整，未发布）。
@@ -25,3 +27,4 @@
 - [x] **T19 · 主窗口加宽并固定大小**（2026-12-08 完成）：主窗口统一固定为 320×220（逻辑像素），登录/状态页不再切换尺寸，禁止手动调整；登录状态文案允许换行。macOS 原生窗口截图确认标题栏完整显示「会参谋」，登录、状态页及调整尺寸尝试均保持固定大小；回归覆盖页面切换、窗口恢复与退出登录。gui 169 tests、ruff、pyright 通过；未重新打包。
 - [x] **T20 · 构建并打开最新 macOS 本地测试 App**（2026-12-08 完成）：从 `d4ae80c` 的实现构建 `gui/dist/macos/MeetingAdvisor.app`，包含 T12-T19 全部修改；包内版本为构建时的 `0.1.2`。`MeetingAdvisor Self-Signed` 签名、`codesign --verify --deep --strict` 通过；已打开并从启动日志确认运行。另有本地 zip 产物。本任务未执行发版；构建期间其他工作已提交 T21 的 0.1.3 版本变更，未混入本地包。
 - [x] **T21 · 发布 gui-v0.1.3**（2026-12-08 完成）：`gui/pyproject.toml` 0.1.3，`GUI release` 成功；`gui-v0.1.3` 含 macOS/Windows 产物与 `latest.json`（不含 `min_supported`）；macOS SHA256 匹配、`codesign --verify --deep --strict` 通过；包含 T12-T19 的更新安装器、文件凭据、默认自动连接、恢复默认、原生最小化、固定窗口等修复。
+- [x] **T25 · 正式化客户端发版流程**（2026-12-08 完成）：见 [计划](docs/plans/2026-12-08-formal-release-process.md)。`release` skill 增加相对上一 `gui-v*` tag 的版本校验、`release-notes/gui-vX.Y.Z.md` 生成与确认、`recorder`+`gui` 全量测试门槛、tag/notes 校验，且发版不再写 `TODO.md`；`GUI release` 新增 `quality` job（ruff/pyright/unittest，失败不出包），release body 改由 `--notes-file` 读取仓库内版本说明；新增 `release-notes/TEMPLATE.md`。文档/工作流变更，YAML 结构校验通过。

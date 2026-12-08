@@ -782,9 +782,9 @@ class AppSmokeTests(unittest.TestCase):
         self.window.show()
         with patch('gui.app.platforms.minimize_to_tray', return_value=False):
             self.window.close()
-        self.assertTrue(self.window._hidden_to_tray)
-        self.window._on_app_state(Qt.ApplicationState.ApplicationActive)
-        self.app.processEvents()
+            self.assertTrue(self.window._hidden_to_tray)
+            self.window._on_app_state(Qt.ApplicationState.ApplicationActive)
+            self.app.processEvents()
         self.assertTrue(self.window.isVisible())
         self.assertFalse(self.window._hidden_to_tray)
         self.assertTrue(self.controller.capturing)

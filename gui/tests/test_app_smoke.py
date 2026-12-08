@@ -182,9 +182,14 @@ class AppSmokeTests(unittest.TestCase):
                         page.set_error('')
                         if status == 'connected':
                             page.start_run(session)
-                            page.update_stats(FakeJob(session['recorder_command_args']).stats())
+                            job = FakeJob(session['recorder_command_args'])
+                            job.start()
+                            page.update_stats(job.stats())
                         elif status == 'error':
                             page.set_error('连接失败，请稍后重试')
+                        self.assertEqual(page.orb.color, {
+                            'waiting': '#b7c0ca', 'connected': '#38a976',
+                            'error': '#d8645e'}[status])
                         stub = self._stub_updater()
 
                         def connection_state():
@@ -481,7 +486,7 @@ class AppSmokeTests(unittest.TestCase):
         session = self.client.sessions_payload['sessions'][0]
         job = self.controller.do_start_capture(session)
         page = self.window.dashboard_page
-        page.set_error('正在检查更新…')
+        page.set_error('连接失败，请稍后重试')
         self.assertEqual(page.orb.color, '#d8645e')
         self.controller.poll_capture_stats()
         self.assertEqual(page.error, '')

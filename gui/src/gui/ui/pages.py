@@ -42,6 +42,9 @@ class SettingsPage(QWidget):
         self.logout_button = QPushButton('退出登录')
         self.logout_button.clicked.connect(self.logout_clicked.emit)
         buttons.addWidget(self.logout_button)
+        self.restore_button = QPushButton('恢复默认')
+        self.restore_button.clicked.connect(self._restore_defaults)
+        buttons.addWidget(self.restore_button)
         buttons.addStretch(1)
         done = QPushButton('完成')
         done.clicked.connect(self._emit_saved)
@@ -50,6 +53,11 @@ class SettingsPage(QWidget):
 
     def _emit_saved(self):
         self.saved.emit(self.url_edit.text().strip(), self.auto_checkbox.isChecked())
+
+    def _restore_defaults(self):
+        self.url_edit.setText(DEFAULT_SERVER_URL)
+        self.auto_checkbox.setChecked(DEFAULT_AUTO_CONNECT)
+        self.show_error('')
 
     def show_error(self, message):
         self.error_label.setText(message)

@@ -881,6 +881,7 @@ class MainWindow(QMainWindow):
         self.settings_page.auto_checkbox.setChecked(
             config_mod.load_state(self.controller.store)['auto_connect'])
         self.settings_page.url_edit.setEnabled(not self.controller.capturing)
+        self.settings_page.restore_button.setEnabled(not self.controller.capturing)
         self.settings_page.logout_button.setEnabled(
             self.controller.token is not None and not self.controller.capturing)
         self.settings_page.show_error('')

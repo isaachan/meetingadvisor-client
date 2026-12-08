@@ -1,5 +1,7 @@
 # 待办
 
+- [x] **T22 · 主窗口缩窄为固定正方形**（2026-12-08 完成）：主窗口外框（含标题栏）固定为 240×240 逻辑像素，按原生边框计算客户区（macOS 为 240×208）；原生截图确认完整标题及正方形外观，两轮最小化/恢复正常。gui 169 tests、ruff、pyright 通过；已重建、验证自签名并打开 `gui/dist/macos/MeetingAdvisor.app`（本地版本 0.1.3，包含本调整，未发布）。
+
 - [x] **T1 · 从 meetingadvisor 迁入 gui/recorder/assets 并独立建仓**（2026-12-05）：用 `git filter-repo` 过滤历史，保留 `gui/`、`recorder/`、`assets/` 与 GUI workflows；版本从 `0.1.0` 重新开始；`latest.json` 移除 `min_supported`（强制升级改由 server 配置）。
 - [x] **T2 · 配置新仓发布前置**（2026-12-05 完成）：三个 macOS 签名 secrets 已配置；仓库为 public；证书为未信任自签名 `MeetingAdvisor Self-Signed`，`build.sh` 改为按 codesigning policy 匹配并接受未信任身份；`GUI release` 已成功。
 - [x] **T3 · 发布 gui-v0.1.0**（2026-12-05 完成）：`gui-v0.1.0` 已发布，包含 macOS/Windows 产物与 `latest.json`（不含 `min_supported`）；macOS 签名 `MeetingAdvisor Self-Signed`，`codesign --verify --deep --strict` 通过；旧仓 `gui-v0.1.x` release/tag 与 gui workflow 已删除。

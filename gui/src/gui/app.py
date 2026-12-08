@@ -35,7 +35,7 @@ UPDATE_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000
 UPDATE_CHECK_DELAY_MS = 3_000
 RELEASES_URL = ('https://github.com/isaachan/meetingadvisor-client'
                 '/releases')
-WINDOW_SIZE = (320, 220)
+WINDOW_SIDE = 240
 
 
 def _qt_app():
@@ -347,7 +347,7 @@ class MainWindow(QMainWindow):
         self.controller = controller
         self.setWindowTitle('会参谋')
         self.setWindowIcon(brand_icon())
-        self.setFixedSize(*WINDOW_SIZE)
+        self.setFixedSize(WINDOW_SIDE, WINDOW_SIDE)
         self._hidden_to_tray = False
         self._handling_minimize = False
         self._quit_pending = False
@@ -437,6 +437,16 @@ class MainWindow(QMainWindow):
             lambda: controller.run_async(controller.do_start_login))
         self.dashboard_page.connect_clicked.connect(self._start_capture)
         self.dashboard_page.disconnect_clicked.connect(self.controller.do_stop_capture)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        # Include native title bars/borders in the square, rather than making
+        # only the client area square and leaving a visibly taller window.
+        frame = self.frameGeometry()
+        client = self.geometry()
+        self.setFixedSize(
+            WINDOW_SIDE - max(0, frame.width() - client.width()),
+            WINDOW_SIDE - max(0, frame.height() - client.height()))
 
     def closeEvent(self, event):
         """D7：采集中关窗按平台策略隐藏或干净退出；无采集 = 正常退出。"""

@@ -20,7 +20,7 @@ from gui import config as config_mod
 from gui.api import ApiError, NetworkError
 
 if PYSIDE_READY:
-    from gui.app import WINDOW_SIZE, Controller, MainWindow
+    from gui.app import WINDOW_SIDE, Controller, MainWindow
     from gui.ui.pages import DashboardPage, LoginPage, StatusOrb
 
 
@@ -471,7 +471,9 @@ class AppSmokeTests(unittest.TestCase):
     def test_main_window_keeps_fixed_size_across_login_monitor_and_restore(self):
         self.window.show()
         initial_size = self.window.size()
-        self.assertEqual((initial_size.width(), initial_size.height()), WINDOW_SIZE)
+        frame = self.window.frameGeometry()
+        self.assertEqual(frame.width(), WINDOW_SIDE)
+        self.assertEqual(frame.height(), WINDOW_SIDE)
         self.assertEqual(self.window.windowTitle(), '会参谋')
         self.controller.do_boot()
         self.assertEqual(self.window.size(), initial_size)

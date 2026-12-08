@@ -39,7 +39,8 @@ class MacFeishuMicSource(AudioSource):
         self._seq = 0
         self._offset = 0
         self._silence_at = None
-        self._status = {'state': 'unknown', 'detail': '等待飞书麦克风状态'}
+        self._status = {'state': 'unknown', 'detail': '等待飞书麦克风状态',
+                        'in_meeting': False}
 
     def start(self, sink):
         self._sink = sink
@@ -121,17 +122,21 @@ class MacFeishuMicSource(AudioSource):
 
     def _tick(self):
         state = self.detector.get_state()
+        in_meeting = bool(state.get('in_meeting', False))
         allowed = state.get('known') and state.get('muted') is False and not self._manual_pause
         if not allowed:
             self._close_stream()
             mode = 'muted' if state.get('known') and state.get('muted') else 'unknown'
-            self._status = {'state': mode, 'detail': state.get('detail', '')}
+            self._status = {'state': mode, 'detail': state.get('detail', ''),
+                            'in_meeting': in_meeting}
         elif self._stream is None:
             try:
                 self._open_stream()
-                self._status = {'state': 'open', 'detail': state.get('detail', '')}
+                self._status = {'state': 'open', 'detail': state.get('detail', ''),
+                                'in_meeting': in_meeting}
             except Exception as exc:
-                self._status = {'state': 'error', 'detail': str(exc)}
+                self._status = {'state': 'error', 'detail': str(exc),
+                                'in_meeting': in_meeting}
                 self._emit('device_error', message=str(exc))
         self._silence()
 

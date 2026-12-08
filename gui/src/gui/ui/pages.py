@@ -184,6 +184,8 @@ class DashboardPage(QWidget):
         self.auto_connect = DEFAULT_AUTO_CONNECT
         self.capturing = False
         self.connected = False
+        self.loopback_up = False
+        self.in_meeting = None
         self.offline = False
         self.error = ''
         self.mic_state = 'unknown'
@@ -216,6 +218,8 @@ class DashboardPage(QWidget):
         if current_id != previous_id:
             self.error = ''
             self.connected = False
+            self.loopback_up = False
+            self.in_meeting = None
         if self.session is not None and self.session.get('phase') != 'running':
             self.connected = False
         if len(sessions) > 1:
@@ -234,6 +238,8 @@ class DashboardPage(QWidget):
         self.session = session
         self.capturing = True
         self.connected = False
+        self.loopback_up = False
+        self.in_meeting = None
         self.mic_state = 'unknown'
         self.error = ''
         self._render()
@@ -241,6 +247,8 @@ class DashboardPage(QWidget):
     def stop_run(self):
         self.capturing = False
         self.connected = False
+        self.loopback_up = False
+        self.in_meeting = None
         self.mic_state = 'unknown'
         self._render()
 
@@ -248,14 +256,19 @@ class DashboardPage(QWidget):
         if self.session is None or stats.get('session_id') != self.session['session_id']:
             return
         sources = stats.get('sources') or {}
-        self.mic_state = str(((sources.get('mic') or {}).get('capture') or {}).get('state') or 'unknown')
-        # The loopback uplink is the meeting audio, so it alone decides whether
-        # we are "connected". The mic is auxiliary and is gated by Feishu mute
-        # state; its transient reconnect/unknown must not flash red while
-        # loopback keeps uploading.
+        mic_capture = (sources.get('mic') or {}).get('capture') or {}
+        self.mic_state = str(mic_capture.get('state') or 'unknown')
+        self.in_meeting = mic_capture.get('in_meeting')
+        # The loopback uplink is the meeting audio and decides whether we are
+        # uploading. But on Windows it attaches to the always-running Feishu
+        # process and uploads silence when no meeting is active, so connectivity
+        # alone must not paint "已入会". Gate the green state on the mute
+        # detector's independent "in meeting" signal (a Feishu meeting window).
+        # Mic open/mute/uplink fluctuations do not affect it, preserving T10.
         loopback = sources.get('loopback') or {}
-        self.connected = (stats.get('state') == 'running' and
-                          bool(loopback.get('connected')))
+        self.loopback_up = (stats.get('state') == 'running' and
+                            bool(loopback.get('connected')))
+        self.connected = self.loopback_up and self.in_meeting is not False
         if self.connected:
             self.error = ''
         self._render()
@@ -282,6 +295,8 @@ class DashboardPage(QWidget):
                 label = '会话即将结束'
             elif self.capturing and device_failed:
                 label = '设备不可用'
+            elif self.capturing and self.loopback_up and self.in_meeting is False:
+                label = '等待入会'
             elif self.capturing and not self.connected:
                 label = '连接中…'
             if self.connected and not device_failed:

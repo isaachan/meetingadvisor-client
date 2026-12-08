@@ -1,5 +1,7 @@
 # 待办
 
+- [x] **T30 · 未进飞书会议时状态圆圈误显示绿色**（2026-12-08 完成）：见 [实现计划](docs/plans/2026-12-08-meeting-presence-green.md)。T10 把「已连接」改为只看 loopback 上行，Windows loopback 挂常驻飞书进程、未开会也推静音帧并连通，导致绿色。改用检测器已有的 `in_meeting` 门控绿色（与麦克风状态/上行解耦，保留 T10 防误红收益），并区分「等待入会」文案；缺失该信号时回退仅看 loopback。Windows/macOS mic 的 `stats()` 带出 `in_meeting`。gui 184 tests、recorder 60 tests、ruff、pyright 通过；Windows 真机待验收。
+
 - [x] **T29 · 托盘左键打开、右键菜单**（2026-12-08 完成）：见 [实现计划](docs/plans/2026-12-08-tray-click-semantics.md)。根因是 `setContextMenu()` 依赖平台默认行为：macOS 设菜单后左键既弹菜单又补发 `Trigger`，左右键语义与 Windows 不一致。改为不绑定平台菜单，显式按 `activated` 原因分流：左键单击/双击打开窗口、右键在光标处弹出功能菜单、中键忽略。新增 4 项回归；gui 182 tests、ruff、pyright 通过；macOS 原生点击与 Windows 真机待验收，未打包或发布。
 
 - [x] **T28 · Windows 最小化不可用（窗口闪一下后保持原样）**（2026-12-08 完成）：见 [排查与修复计划](docs/plans/2026-12-08-windows-minimize.md)。移除 `WindowStateChange` 内撤销最小化并隐藏到托盘的逻辑，最小化改为系统原生（Windows 任务栏、macOS Dock）；应用激活不再自动恢复托盘平台隐藏的窗口，仅 macOS 关闭后由激活/Dock 恢复。gui 178 tests、ruff、pyright 通过；本机 macOS 无法复现 Windows 现象，Windows 真机待验收，未打包或发布。

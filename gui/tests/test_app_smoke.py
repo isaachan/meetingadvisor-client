@@ -461,6 +461,45 @@ class AppSmokeTests(unittest.TestCase):
         self.controller.poll_capture_stats()
         self.assertEqual(page.status_label.text(), '已断开')
 
+    def test_green_requires_meeting_presence(self):
+        self.login_with_stored_token()
+        self.controller.do_poll_sessions()
+        session = self.client.sessions_payload['sessions'][0]
+        job = self.controller.do_start_capture(session)
+        page = self.window.dashboard_page
+        # Loopback uplink is up (Windows attaches to the always-open Feishu
+        # process) but no meeting window exists yet: not green.
+        job.in_meeting = False
+        self.controller.poll_capture_stats()
+        self.assertEqual(page.orb.color, '#d8645e')
+        self.assertEqual(page.status_label.text(), '等待入会')
+        self.assertFalse(page.connected)
+        # Entering a Feishu meeting flips the orb green.
+        job.in_meeting = True
+        self.controller.poll_capture_stats()
+        self.assertEqual(page.orb.color, '#38a976')
+        self.assertEqual(page.status_label.text(), '已入会')
+        self.assertTrue(page.connected)
+        # Losing the meeting window reddens it again even while still uploading.
+        job.in_meeting = False
+        self.controller.poll_capture_stats()
+        self.assertEqual(page.orb.color, '#d8645e')
+        self.assertEqual(page.status_label.text(), '等待入会')
+        job.finish()
+
+    def test_green_falls_back_when_meeting_signal_missing(self):
+        self.login_with_stored_token()
+        self.controller.do_poll_sessions()
+        page = self.window.dashboard_page
+        session = self.client.sessions_payload['sessions'][0]
+        page.start_run(session)
+        # Older recorder/no mic source: no in_meeting key, keep loopback-only.
+        page.update_stats({'state': 'running', 'session_id': session['session_id'],
+                           'sources': {'loopback': {'connected': True},
+                                       'mic': {'capture': {'state': 'open'}}}})
+        self.assertEqual(page.orb.color, '#38a976')
+        self.assertEqual(page.status_label.text(), '已入会')
+
     def test_offline_poll_failure_does_not_redden_working_capture(self):
         self.login_with_stored_token()
         self.controller.do_poll_sessions()
@@ -971,6 +1010,7 @@ class FakeJob:
         self.mic_state = 'open'
         self.mic_connected = True
         self.loopback_connected = True
+        self.in_meeting = True
         self._done = __import__('threading').Event()
 
     def start(self):
@@ -995,7 +1035,8 @@ class FakeJob:
         return {'state': self.state, 'session_id': self.session_id,
                 'sources': {'loopback': {'connected': self.loopback_connected and not self.finished},
                             'mic': {'connected': self.mic_connected and not self.finished,
-                                    'capture': {'state': self.mic_state}}}}
+                                    'capture': {'state': self.mic_state,
+                                                'in_meeting': self.in_meeting}}}}
 
 
 if __name__ == '__main__':

@@ -174,6 +174,16 @@ class WindowsMicTests(unittest.TestCase):
         self.set_state(True, False)
         self.assertTrue(self.backend.streams[-1].started)
 
+    def test_stats_exposes_meeting_presence_independent_of_mute(self):
+        self.detector.state = {'known': False, 'muted': None, 'detail': '',
+                               'in_meeting': False}
+        self.source._tick()
+        self.assertFalse(self.source.stats()['in_meeting'])
+        self.detector.state = {'known': True, 'muted': True, 'detail': '',
+                               'in_meeting': True}
+        self.source._tick()
+        self.assertTrue(self.source.stats()['in_meeting'])
+
 
 if __name__ == '__main__':
     unittest.main()

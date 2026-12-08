@@ -1,4 +1,4 @@
-"""Platform-specific policy: capture sources, retention root, close behavior.
+"""Platform policy: capture sources, retention roots and minimization.
 
 Platform modules must keep recorder imports inside their functions: CI
 imports this package on Linux, where the Windows/macOS backends are absent.
@@ -38,11 +38,6 @@ def update_root() -> Path:
 def installer():
     """Platform update handoff implementation (prepare/commit)."""
     return _impl().installer()
-
-
-def close_while_capturing() -> str:
-    """'hide' keeps capturing with the window hidden; 'quit' stops and exits."""
-    return _impl().close_while_capturing()
 
 
 def minimize_to_tray() -> bool:

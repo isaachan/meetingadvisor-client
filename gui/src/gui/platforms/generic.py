@@ -38,9 +38,5 @@ def installer():
     return GenericInstaller()
 
 
-def close_while_capturing() -> str:
-    return 'hide'
-
-
 def minimize_to_tray() -> bool:
     return True

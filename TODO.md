@@ -1,5 +1,7 @@
 # 待办
 
+- [x] **T23 · 关窗保持后台运行，显式退出无需确认**（2026-12-08 完成）：见 [实现与验证](docs/plans/2026-12-08-close-to-background.md)。macOS/Windows 主窗口 × 始终隐藏并保持连接；无托盘时退回任务栏最小化。Dock/托盘「退出」与 Cmd+Q 无需确认，停止连接并最多等待 6 秒；重复退出不跳过清理，清理期间禁止新连接。gui 175 tests、ruff、pyright 通过，macOS 原生关窗/恢复/退出及两轮最小化回归通过；Windows 待真机验收。未重新打包或发布。
+
 - [x] **T22 · 主窗口缩窄为固定正方形**（2026-12-08 完成）：主窗口外框（含标题栏）固定为 240×240 逻辑像素，按原生边框计算客户区（macOS 为 240×208）；原生截图确认完整标题及正方形外观，两轮最小化/恢复正常。gui 169 tests、ruff、pyright 通过；已重建、验证自签名并打开 `gui/dist/macos/MeetingAdvisor.app`（本地版本 0.1.3，包含本调整，未发布）。
 
 - [x] **T1 · 从 meetingadvisor 迁入 gui/recorder/assets 并独立建仓**（2026-12-05）：用 `git filter-repo` 过滤历史，保留 `gui/`、`recorder/`、`assets/` 与 GUI workflows；版本从 `0.1.0` 重新开始；`latest.json` 移除 `min_supported`（强制升级改由 server 配置）。

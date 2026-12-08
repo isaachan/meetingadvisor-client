@@ -69,6 +69,7 @@ class Controller(QObject):
         self.token = None
         self.offline = False
         self.job = None
+        self.quitting = False
         self.update_info = None
         self._auto_attempted_session_id = None
         self._worker_lock = threading.Lock()
@@ -251,6 +252,8 @@ class Controller(QObject):
         return CaptureJob(args, out_root=out_root)
 
     def do_start_capture(self, session_item):
+        if self.quitting:
+            return None
         if self.state == 'update_required':
             LOG.warning('capture start rejected: client update required')
             return None
@@ -266,6 +269,8 @@ class Controller(QObject):
         factory = self.job_factory or self._default_job
         out_root = self.capture_out_root or platforms.capture_root()
         job = factory(args, out_root)
+        if self.quitting:
+            return None
         self.job = job
         try:
             job.start()
@@ -274,6 +279,10 @@ class Controller(QObject):
             self.job = None
             self.capture_finished.emit({'error': '连接失败，请检查系统权限'})
             return None
+        # A quit request can arrive while the worker is starting the job.
+        if self.quitting:
+            job.request_stop()
+            return job
         LOG.info('capture started')
         self._enter('capturing')
         self.capture_started.emit(session_item)
@@ -351,6 +360,7 @@ class MainWindow(QMainWindow):
         self._hidden_to_tray = False
         self._handling_minimize = False
         self._quit_pending = False
+        self._quitting = False
         self._quit_ticks = 0
         self._apply_pending = False
         self._frozen = bool(getattr(sys, 'frozen', False))
@@ -405,6 +415,7 @@ class MainWindow(QMainWindow):
         self.tray.quit_requested.connect(self._tray_quit)
         self.dashboard_page.visual_state_changed.connect(self._on_visual_state)
         if self._app is not None:
+            self._app.setQuitOnLastWindowClosed(False)
             self._app.installEventFilter(self)
             self._app.applicationStateChanged.connect(self._on_app_state)
 
@@ -449,24 +460,22 @@ class MainWindow(QMainWindow):
             WINDOW_SIDE - max(0, frame.height() - client.height()))
 
     def closeEvent(self, event):
-        """D7：采集中关窗按平台策略隐藏或干净退出；无采集 = 正常退出。"""
-        if self.controller.capturing:
-            event.ignore()
-            if platforms.close_while_capturing() == 'hide':
-                LOG.info('window hidden to tray while capturing')
-                self.hide()
-                self._after_hide()
-            else:
-                LOG.info('window closed while capturing; stopping capture')
-                self.hide()
-                self._begin_clean_quit()
-        else:
-            self._close_force_dialog()
-            self._close_download_dialog()
-            self.settings_dialog.close()
+        """Closing the main window keeps login, discovery and capture alive."""
+        if self._quitting:
             if self._app is not None:
                 self._app.removeEventFilter(self)
             event.accept()
+            return
+        event.ignore()
+        self.settings_dialog.hide()
+        if platforms.minimize_to_tray() and not self.tray.ensure_visible():
+            # Keep a taskbar entry when the notification area is unavailable.
+            self._hidden_to_tray = False
+            self.showMinimized()
+            return
+        LOG.info('window hidden; connection unchanged')
+        self.hide()
+        self._after_hide()
 
     def changeEvent(self, event):
         """Keep native Dock minimization on macOS; use the tray elsewhere.
@@ -489,12 +498,12 @@ class MainWindow(QMainWindow):
         super().changeEvent(event)
 
     def eventFilter(self, obj, event):
-        """Cmd-Q / 应用退出请求统一走「采集中先确认停止」。"""
-        if obj is self._app and event.type() == QEvent.Type.Quit:
+        """Dock Quit / Cmd+Q share the tray's unconditional clean exit."""
+        if (obj is self._app and event.type() == QEvent.Type.Quit and
+                not self._quitting):
             if not self._request_quit():
                 return True
-            self._close_force_dialog()
-            self._close_download_dialog()
+            self._prepare_exit()
         return super().eventFilter(obj, event)
 
     def _after_hide(self):
@@ -505,6 +514,8 @@ class MainWindow(QMainWindow):
         self.tray.set_state(**state)
 
     def _show_from_tray(self):
+        if self.controller.quitting:
+            return
         self._hidden_to_tray = False
         self.showNormal()
         self.activateWindow()
@@ -538,6 +549,8 @@ class MainWindow(QMainWindow):
     # -- updates --------------------------------------------------------------
 
     def _check_updates(self, manual=False):
+        if self.controller.quitting:
+            return
         self._manual_check = manual
         if not self.updater.start_check():
             if manual:
@@ -547,6 +560,8 @@ class MainWindow(QMainWindow):
             self.dashboard_page.set_error('正在检查更新…')
 
     def _on_updater_state(self, state):
+        if self.controller.quitting:
+            return
         self._sync_tray_update()
         if state == 'idle' and self._manual_check:
             self._manual_check = False
@@ -584,6 +599,8 @@ class MainWindow(QMainWindow):
             self._check_updates(manual=True)
 
     def _on_update_available(self, decision):
+        if self.controller.quitting:
+            return
         self._manual_check = False
         self._available_decision = decision
         self._sync_tray_update()
@@ -604,13 +621,15 @@ class MainWindow(QMainWindow):
                 self._show_recommended(decision)
 
     def _on_update_required(self, info):
+        if self.controller.quitting:
+            return
         self._sync_tray_update()
         if self._frozen and self.updater.state == 'idle':
             self._check_updates()
         self._maybe_show_forced_dialog()
 
     def _maybe_show_forced_dialog(self):
-        if self.controller.capturing:
+        if self.controller.capturing or self.controller.quitting:
             return
         if self.controller.state != 'update_required':
             return
@@ -707,6 +726,8 @@ class MainWindow(QMainWindow):
         decision = result.get('decision') or self._download_decision or {}
         self._ready_decision = decision
         self._sync_tray_update()
+        if self.controller.quitting:
+            return
         if decision.get('kind') == KIND_FORCED or \
                 self.controller.state == 'update_required':
             self._apply_update()
@@ -721,6 +742,8 @@ class MainWindow(QMainWindow):
     def _on_update_failed(self, payload):
         self._close_download_dialog()
         self._sync_tray_update()
+        if self.controller.quitting:
+            return
         stage = payload.get('stage')
         message = str(payload.get('error') or '未知错误')
         if stage == 'check':
@@ -760,10 +783,10 @@ class MainWindow(QMainWindow):
             dialog.reject()
 
     def _apply_update(self):
-        if self._apply_pending:
+        if self._apply_pending or self.controller.quitting:
             return
         self._apply_pending = True
-        if self._request_quit():
+        if self._request_quit(confirm=True):
             self._close_and_quit()
         elif not self._quit_pending:
             self._apply_pending = False
@@ -771,18 +794,23 @@ class MainWindow(QMainWindow):
     def _show_about(self):
         QMessageBox.about(self, '关于会参谋', f'会参谋客户端 {__version__}')
 
-    def _request_quit(self):
+    def _request_quit(self, *, confirm=False):
         """True when the app may quit now; False when deferred or cancelled."""
         if self._quit_pending:
-            return True
+            return False
+        if confirm and self.controller.capturing:
+            answer = QMessageBox.question(
+                self, '重启会参谋', '正在连接会议，停止连接并重启以完成更新？',
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No)
+            if answer != QMessageBox.StandardButton.Yes:
+                return False
+        self.controller.quitting = True
+        self._login_timer.stop()
+        self._session_timer.stop()
+        self._update_timer.stop()
         if not self.controller.capturing:
             return True
-        answer = QMessageBox.question(
-            self, '退出会参谋', '正在连接会议，停止连接并退出？',
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No)
-        if answer != QMessageBox.StandardButton.Yes:
-            return False
         LOG.info('quit requested while capturing; stopping capture')
         self._begin_clean_quit()
         return False
@@ -810,6 +838,7 @@ class MainWindow(QMainWindow):
                 outcome = self.updater.commit()
             except Exception as exc:  # noqa: BLE001 - manual fallback keeps app alive
                 self._apply_pending = False
+                self._resume_after_update()
                 LOG.exception('update commit failed')
                 QMessageBox.critical(
                     self, '更新失败',
@@ -817,15 +846,29 @@ class MainWindow(QMainWindow):
                 return
             self._apply_pending = False
             if outcome == 'deferred':
+                self._resume_after_update()
                 QMessageBox.information(
                     self, '更新已就绪',
                     '更新已就绪，重新打开会参谋后生效。')
                 return
-        self._close_force_dialog()
-        self._close_download_dialog()
+        self._prepare_exit()
         LOG.info('quitting')
         if self._app is not None:
             self._app.quit()
+
+    def _prepare_exit(self):
+        self._quitting = True
+        self._close_recommended_dialog()
+        self._close_force_dialog()
+        self._close_download_dialog()
+        self.settings_dialog.close()
+
+    def _resume_after_update(self):
+        self._quit_pending = False
+        self.controller.quitting = False
+        self._on_page_changed(self.controller.state)
+        if self._frozen:
+            self._update_timer.start()
 
     def _save_server(self, url, auto_connect):
         try:
@@ -841,6 +884,8 @@ class MainWindow(QMainWindow):
             self.settings_page.show_error(str(exc))
 
     def _on_page_changed(self, state):
+        if self.controller.quitting:
+            return
         if state == 'settings':
             # Settings is an independent window over the current page; keep the
             # underlying timers running so closing it resumes seamlessly.
@@ -911,6 +956,8 @@ class MainWindow(QMainWindow):
             lambda: self.controller.do_start_capture(session))
 
     def _on_capture_finished(self, result):
+        if self.controller.quitting:
+            return
         if self.controller.job is None and self.controller.state == 'login':
             self._stats_timer.stop()
         self.dashboard_page.stop_run()

@@ -44,14 +44,18 @@ class AppSmokeTests(unittest.TestCase):
         self.window = MainWindow(self.controller)
         # Tests drive synchronous core methods; no background HTTP workers.
         self.controller.run_async = lambda work: None
-        self.addCleanup(self.window.settings_dialog.close)
-        self.addCleanup(self.window.close)
-        self.addCleanup(self.window._login_timer.stop)
-        self.addCleanup(self.window._session_timer.stop)
-        self.addCleanup(self.window._stats_timer.stop)
-        self.addCleanup(self.window._quit_timer.stop)
-        self.addCleanup(lambda: self.window._app.removeEventFilter(self.window)
-                        if self.window._app else None)
+        self.addCleanup(self.close_window)
+
+    def close_window(self):
+        self.window._prepare_exit()
+        for timer in (self.window._login_timer, self.window._session_timer,
+                      self.window._stats_timer, self.window._quit_timer,
+                      self.window._update_timer, self.window.tray._retry_timer):
+            timer.stop()
+        self.app.applicationStateChanged.disconnect(self.window._on_app_state)
+        self.app.removeEventFilter(self.window)
+        self.window.tray.tray.hide()
+        self.window.close()
 
     def login_with_stored_token(self):
         config_mod.save_device_token(self.store, 'dt-x')
@@ -496,29 +500,59 @@ class AppSmokeTests(unittest.TestCase):
         self.assertEqual(self.controller.state, 'login')
         self.assertEqual(self.window.size(), initial_size)
 
-    def test_close_hides_while_connected(self):
+    def test_close_hides_and_preserves_connection_on_both_platforms(self):
         self.login_with_stored_token()
         self.controller.do_poll_sessions()
-        self.controller.do_start_capture(self.client.sessions_payload['sessions'][0])
-        self.window.show()
-        self.window.close()
-        self.assertFalse(self.window.isVisible())
-        self.assertTrue(self.controller.capturing)
+        for use_tray in (False, True):
+            for connected in (False, True):
+                with self.subTest(use_tray=use_tray, connected=connected), \
+                        patch('gui.app.platforms.minimize_to_tray', return_value=use_tray), \
+                        patch.object(self.window.tray, 'ensure_visible', return_value=True), \
+                        patch.object(self.app, 'quit') as quit_mock:
+                    job = (self.controller.do_start_capture(
+                        self.client.sessions_payload['sessions'][0]) if connected else None)
+                    self.window.show()
+                    self.window.close()
+                    self.assertFalse(self.window.isVisible())
+                    self.assertTrue(self.window._hidden_to_tray)
+                    self.assertFalse(self.app.quitOnLastWindowClosed())
+                    self.assertEqual(self.controller.capturing, connected)
+                    self.assertTrue(self.window._session_timer.isActive())
+                    self.assertFalse(self.window._quit_pending)
+                    quit_mock.assert_not_called()
+                    self.window.tray.open_action.trigger()
+                    self.assertTrue(self.window.isVisible())
+                    if job is not None:
+                        self.assertFalse(job.stop_requested)
+                        self.controller.do_stop_capture()
+                        self.controller.poll_capture_stats()
 
-    def test_close_stops_and_quits_on_quit_policy(self):
+    def test_close_without_tray_minimizes_and_keeps_connection(self):
         self.login_with_stored_token()
-        self.controller.do_poll_sessions()
-        job = self.controller.do_start_capture(
-            self.client.sessions_payload['sessions'][0])
+        for connected in (False, True):
+            with self.subTest(connected=connected), \
+                    patch('gui.app.platforms.minimize_to_tray', return_value=True), \
+                    patch.object(self.window.tray, 'ensure_visible', return_value=False):
+                job = (self.controller.do_start_capture(
+                    self.client.sessions_payload['sessions'][0]) if connected else None)
+                self.window.showNormal()
+                self.window.close()
+                self.assertTrue(self.window.isMinimized())
+                self.assertFalse(self.window._hidden_to_tray)
+                self.assertFalse(self.window._quit_pending)
+                self.assertEqual(self.controller.capturing, connected)
+                if job is not None:
+                    self.assertFalse(job.stop_requested)
+
+    def test_close_during_login_keeps_login_polling(self):
+        self.controller.do_boot()
         self.window.show()
-        with patch('gui.app.platforms.close_while_capturing',
-                   return_value='quit'):
+        with patch('gui.app.platforms.minimize_to_tray', return_value=False):
             self.window.close()
         self.assertFalse(self.window.isVisible())
-        self.assertTrue(job.stop_requested)
-        self.assertTrue(self.window._quit_pending)
-        self.assertTrue(self.window._quit_timer.isActive())
-        self.window._quit_timer.stop()
+        self.assertEqual(self.controller.state, 'login')
+        self.assertTrue(self.window._login_timer.isActive())
+        self.assertFalse(self.controller.quitting)
 
     def test_revoked_login_stops_connection_and_stays_on_login(self):
         self.login_with_stored_token()
@@ -616,7 +650,7 @@ class AppSmokeTests(unittest.TestCase):
         self.login_with_stored_token()
         self.controller.do_start_capture(self.client.sessions_payload['sessions'][0])
         self.window.show()
-        with patch('gui.app.platforms.close_while_capturing', return_value='hide'):
+        with patch('gui.app.platforms.minimize_to_tray', return_value=False):
             self.window.close()
         self.assertTrue(self.window._hidden_to_tray)
         self.window._on_app_state(Qt.ApplicationState.ApplicationActive)
@@ -656,29 +690,110 @@ class AppSmokeTests(unittest.TestCase):
         self.assertTrue(self.window._request_quit())
         self.assertFalse(self.window._quit_pending)
 
-    def test_quit_confirm_can_cancel_while_connected(self):
+    def test_update_restart_confirm_can_cancel_while_connected(self):
         self.login_with_stored_token()
         self.controller.do_poll_sessions()
         job = self.controller.do_start_capture(
             self.client.sessions_payload['sessions'][0])
         with patch('gui.app.QMessageBox.question',
                    return_value=QMessageBox.StandardButton.No):
-            self.assertFalse(self.window._request_quit())
+            self.assertFalse(self.window._request_quit(confirm=True))
         self.assertFalse(job.stop_requested)
         self.assertFalse(self.window._quit_pending)
 
-    def test_quit_confirm_stops_and_defers_while_connected(self):
+    def test_tray_quit_stops_without_confirmation_and_defers(self):
         self.login_with_stored_token()
         self.controller.do_poll_sessions()
         job = self.controller.do_start_capture(
             self.client.sessions_payload['sessions'][0])
-        with patch('gui.app.QMessageBox.question',
-                   return_value=QMessageBox.StandardButton.Yes):
-            self.assertFalse(self.window._request_quit())
+        with patch('gui.app.QMessageBox.question') as question, \
+                patch.object(self.app, 'quit') as quit_mock:
+            self.window.tray.quit_action.trigger()
+            question.assert_not_called()
+            quit_mock.assert_not_called()
+            self.window._poll_quit()
+            quit_mock.assert_called_once()
+        self.assertTrue(self.window._quitting)
+        self.assertTrue(job.stop_requested)
+        self.assertTrue(self.window._quit_pending)
+        self.assertFalse(self.window._quit_timer.isActive())
+
+    def test_app_quit_stops_and_defers_without_confirmation(self):
+        self.login_with_stored_token()
+        job = self.controller.do_start_capture(self.client.sessions_payload['sessions'][0])
+        with patch('gui.app.QMessageBox.question') as question:
+            self.assertTrue(self.window.eventFilter(self.app, QEvent(QEvent.Type.Quit)))
+        question.assert_not_called()
         self.assertTrue(job.stop_requested)
         self.assertTrue(self.window._quit_pending)
         self.assertTrue(self.window._quit_timer.isActive())
-        self.window._quit_timer.stop()
+
+    def test_repeated_quit_waits_for_stop_and_has_bounded_timeout(self):
+        self.login_with_stored_token()
+        session = self.client.sessions_payload['sessions'][0]
+        job = self.controller.do_start_capture(session)
+        with patch.object(job, 'request_stop') as stop, \
+                patch.object(self.app, 'quit') as quit_mock, \
+                patch('gui.app.QMessageBox.question') as question:
+            self.window._tray_quit()
+            self.window._tray_quit()
+            self.assertTrue(self.window.eventFilter(self.app, QEvent(QEvent.Type.Quit)))
+            self.assertIsNone(self.controller.do_start_capture(session))
+            for _ in range(59):
+                self.window._poll_quit()
+            quit_mock.assert_not_called()
+            self.window._poll_quit()
+            quit_mock.assert_called_once()
+        question.assert_not_called()
+        stop.assert_called_once()
+        self.assertTrue(self.window._quitting)
+        self.assertFalse(self.window._quit_timer.isActive())
+
+    def test_pending_quit_blocks_reconnect_and_late_update_prompts(self):
+        self.login_with_stored_token()
+        self.controller.do_start_capture(self.client.sessions_payload['sessions'][0])
+        config_mod.save_auto_connect(self.store, True)
+        self.window._request_quit()
+        self.controller.poll_capture_stats()
+        self.assertIsNone(self.controller.job)
+        self.controller.do_poll_sessions()  # A poll already in flight when quitting.
+        self.assertIsNone(self.controller.job)
+        with patch.object(QMessageBox, 'question') as question, \
+                patch.object(QMessageBox, 'warning') as warning, \
+                patch.object(QMessageBox, 'information') as info:
+            self.window._on_update_ready({'decision': {'kind': 'recommended'}})
+            self.window._on_update_failed({'stage': 'download', 'error': 'test'})
+        question.assert_not_called()
+        warning.assert_not_called()
+        info.assert_not_called()
+
+    def test_idle_tray_exit_allows_real_window_close(self):
+        self.window.show()
+        with patch.object(self.app, 'quit') as quit_mock, \
+                patch.object(QMessageBox, 'question') as question:
+            self.window.tray.quit_action.trigger()
+            self.assertTrue(self.window.close())
+        quit_mock.assert_called_once()
+        question.assert_not_called()
+        self.assertFalse(self.window.isVisible())
+        self.assertTrue(self.window._quitting)
+        self.assertFalse(self.window._hidden_to_tray)
+
+    def test_update_failure_after_stop_allows_later_explicit_exit(self):
+        self.login_with_stored_token()
+        self.controller.do_start_capture(self.client.sessions_payload['sessions'][0])
+        stub = self._stub_updater()
+        stub.commit_result = RuntimeError('boom')
+        with patch.object(QMessageBox, 'question', return_value=QMessageBox.StandardButton.Yes), \
+                patch.object(QMessageBox, 'critical'), patch.object(self.app, 'quit') as quit_mock:
+            self.window._apply_update()
+            self.window._poll_quit()
+            quit_mock.assert_not_called()
+            self.assertFalse(self.window._quit_pending)
+            self.assertFalse(self.controller.quitting)
+            self.assertTrue(self.window._session_timer.isActive())
+            self.window._tray_quit()
+            quit_mock.assert_called_once()
 
 
 class ScriptedClient:

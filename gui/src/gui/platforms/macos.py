@@ -33,10 +33,6 @@ def update_root() -> Path:
     return Path.home() / 'Library' / 'Application Support' / 'gui' / 'updates'
 
 
-def close_while_capturing() -> str:
-    return 'hide'
-
-
 def minimize_to_tray() -> bool:
     return False
 

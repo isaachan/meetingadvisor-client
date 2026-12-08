@@ -1,4 +1,4 @@
-"""Platform policy: retention roots and close-while-capturing behavior."""
+"""Platform policy: retention roots and minimization behavior."""
 import os
 import unittest
 from pathlib import Path
@@ -8,10 +8,9 @@ from gui import platforms
 
 
 class PlatformPolicyTests(unittest.TestCase):
-    def test_windows_quits_on_close_and_uses_localappdata(self):
+    def test_windows_uses_tray_and_localappdata(self):
         with patch('gui.platforms.sys.platform', 'win32'), \
                 patch.dict(os.environ, {'LOCALAPPDATA': '/tmp/localappdata'}):
-            self.assertEqual(platforms.close_while_capturing(), 'quit')
             self.assertTrue(platforms.minimize_to_tray())
             self.assertEqual(platforms.capture_root(),
                              Path('/tmp/localappdata/gui/recorder/audio'))
@@ -30,9 +29,8 @@ class PlatformPolicyTests(unittest.TestCase):
             self.assertEqual(platforms.update_root(),
                              Path.home() / 'AppData/Local/gui/updates')
 
-    def test_macos_hides_close_and_uses_application_support(self):
+    def test_macos_uses_native_minimize_and_application_support(self):
         with patch('gui.platforms.sys.platform', 'darwin'):
-            self.assertEqual(platforms.close_while_capturing(), 'hide')
             self.assertFalse(platforms.minimize_to_tray())
             self.assertEqual(platforms.capture_root(),
                              Path.home() / 'Library/Application Support/gui/recorder/audio')
@@ -41,9 +39,8 @@ class PlatformPolicyTests(unittest.TestCase):
             self.assertEqual(platforms.update_root(),
                              Path.home() / 'Library/Application Support/gui/updates')
 
-    def test_generic_hides_close_and_uses_home_state(self):
+    def test_generic_uses_tray_and_home_state(self):
         with patch('gui.platforms.sys.platform', 'linux'):
-            self.assertEqual(platforms.close_while_capturing(), 'hide')
             self.assertTrue(platforms.minimize_to_tray())
             self.assertEqual(platforms.capture_root(),
                              Path.home() / '.local/state/gui/recorder/audio')

@@ -36,10 +36,6 @@ def update_root() -> Path:
     return root / 'gui' / 'updates'
 
 
-def close_while_capturing() -> str:
-    return 'quit'
-
-
 def minimize_to_tray() -> bool:
     return True
 

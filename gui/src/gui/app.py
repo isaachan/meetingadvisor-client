@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QMessageBox,
                                QStackedWidget)
 
 from . import __version__
+from . import autostart
 from . import config as config_mod
 from . import platforms
 from .api import ApiError, GuiApiClient, NetworkError
@@ -386,6 +387,8 @@ class MainWindow(QMainWindow):
         self.settings_page.url_edit.setText(controller.server_url)
         self.settings_page.auto_checkbox.setChecked(
             config_mod.load_state(controller.store)['auto_connect'])
+        self.settings_page.auto_start_checkbox.setChecked(
+            config_mod.auto_start_enabled(controller.store))
         self.dashboard_page.set_auto_connect(
             config_mod.load_state(controller.store)['auto_connect'])
 
@@ -867,11 +870,17 @@ class MainWindow(QMainWindow):
         if self._frozen:
             self._update_timer.start()
 
-    def _save_server(self, url, auto_connect):
+    def _save_server(self, url, auto_connect, auto_start):
         try:
             value = config_mod.normalize_server_url(url)
             if self.controller.capturing and value != self.controller.server_url:
                 raise ValueError('请先断开连接，再更改服务器')
+            try:
+                autostart.set_enabled(auto_start)
+            except OSError as exc:
+                self.settings_page.show_error(f'无法设置开机自动启动：{exc}')
+                return
+            config_mod.save_auto_start(self.controller.store, auto_start)
             config_mod.save_auto_connect(self.controller.store, auto_connect)
             self.dashboard_page.set_auto_connect(auto_connect)
             if auto_connect:
@@ -926,6 +935,8 @@ class MainWindow(QMainWindow):
         self.settings_page.url_edit.setText(self.controller.server_url)
         self.settings_page.auto_checkbox.setChecked(
             config_mod.load_state(self.controller.store)['auto_connect'])
+        self.settings_page.auto_start_checkbox.setChecked(
+            config_mod.auto_start_enabled(self.controller.store))
         self.settings_page.url_edit.setEnabled(not self.controller.capturing)
         self.settings_page.restore_button.setEnabled(not self.controller.capturing)
         self.settings_page.logout_button.setEnabled(
@@ -983,6 +994,10 @@ def run(argv=None):
     app = QApplication(sys.argv if argv is None else argv)
     app.setWindowIcon(brand_icon())
     controller = Controller(config_mod.default_store())
+    try:
+        autostart.set_enabled(config_mod.auto_start_enabled(controller.store))
+    except OSError:
+        LOG.exception('failed to synchronize login startup registration')
     window = MainWindow(controller)
     window.show()
     controller.do_boot()

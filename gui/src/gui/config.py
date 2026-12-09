@@ -21,6 +21,7 @@ LEGACY_SERVICE = 'macos-gui'  # 2026-11-23 模块更名前的服务名；仅用�
 KEY_SERVER_URL = 'server_url'
 KEY_DEVICE_TOKEN = 'device_token'
 KEY_AUTO_CONNECT = 'auto_connect'
+KEY_AUTO_START = 'auto_start'
 KEY_TRAY_HINT_SHOWN = 'tray_hint_shown'
 KEY_LEGACY_MIGRATED = 'legacy_migrated'
 KEY_DEFERRED_VERSION = 'deferred_update_version'
@@ -28,6 +29,7 @@ KEY_DEFERRED_VERSION = 'deferred_update_version'
 # 首开免配置：未显式保存过地址时使用的默认会参谋服务器（docs/DEPLOYMENT.md）。
 DEFAULT_SERVER_URL = 'http://meetingadvisor-admin.nioint.com'
 DEFAULT_AUTO_CONNECT = True
+DEFAULT_AUTO_START = True
 
 # 历史默认地址（域名拆分前）。命中的存量配置自动升级，避免客户端一直连旧域名。
 OBSOLETE_DEFAULT_SERVER_URLS = ('http://meeting-advisor.nioint.com',)
@@ -234,6 +236,15 @@ def auto_connect_enabled(store):
 
 def save_auto_connect(store, enabled):
     store.set(KEY_AUTO_CONNECT, 'true' if enabled else 'false')
+
+
+def auto_start_enabled(store):
+    value = store.get(KEY_AUTO_START)
+    return DEFAULT_AUTO_START if value is None else value == 'true'
+
+
+def save_auto_start(store, enabled):
+    store.set(KEY_AUTO_START, 'true' if enabled else 'false')
 
 
 def tray_hint_shown(store):

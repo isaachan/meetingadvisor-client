@@ -84,6 +84,37 @@ class AppSmokeTests(unittest.TestCase):
         self.controller.do_start_login()  # 「刷新登录链接」恢复
         self.assertIn('https://accounts.feishu.cn/', self.window.login_page.link_label.text())
 
+    def test_auto_start_defaults_saves_reopens_and_restores(self):
+        self.login_with_stored_token()
+        self.window._open_settings()
+        page = self.window.settings_page
+        self.assertEqual(page.auto_start_checkbox.text(), '开机自动启动')
+        self.assertTrue(page.auto_start_checkbox.isChecked())
+        with patch('gui.app.autostart.set_enabled') as register:
+            page.auto_start_checkbox.setChecked(False)
+            page._emit_saved()
+            register.assert_called_once_with(False)
+            self.assertFalse(config_mod.auto_start_enabled(self.store))
+            self.window._open_settings()
+            self.assertFalse(page.auto_start_checkbox.isChecked())
+            page.restore_button.click()
+            self.assertTrue(page.auto_start_checkbox.isChecked())
+            self.assertFalse(config_mod.auto_start_enabled(self.store))
+            page._emit_saved()
+            register.assert_called_with(True)
+            self.assertTrue(config_mod.auto_start_enabled(self.store))
+
+    def test_auto_start_registration_failure_keeps_preference_and_settings(self):
+        self.login_with_stored_token()
+        self.window._open_settings()
+        page = self.window.settings_page
+        page.auto_start_checkbox.setChecked(False)
+        with patch('gui.app.autostart.set_enabled', side_effect=OSError('denied')):
+            page._emit_saved()
+        self.assertIn('无法设置开机自动启动', page.error_label.text())
+        self.assertTrue(config_mod.auto_start_enabled(self.store))
+        self.assertTrue(self.window.settings_dialog.isVisible())
+
     def test_login_completion_and_token_expiry(self):
         self.controller.do_boot()
         self.client.poll_result = {'status': 'completed', 'device_token': 'dt-2',

@@ -1,5 +1,7 @@
 # 待办
 
+- [x] **T34 · 设置面板增加默认开启的开机自动启动**（2026-12-09 完成）：见 [实现与验证](docs/plans/2026-12-09-auto-start.md)。新增默认勾选的开关，「完成」保存、「恢复默认」重新开启；macOS LaunchAgent / Windows HKCU Run 注册与移除，打包客户端启动时同步路径，保留显式关闭。ruff、pyright、GUI 190 项单测通过；系统登录启动待打包真机验收。
+
 - [x] **T33 · 同步 NSDP 可选凭据的跨仓 E2E**（2026-12-09 完成）：按 server T41 契约仅断言缺少 Jira，移除 NSDP 提交；无 NSDP 凭据的完整 GUI 建会、采集和结束链路通过，ruff、pyright、gui 184 项及 recorder 60 项单测通过。
 
 - [x] **T31 · 修复 Linux CI 上隐藏恢复用例误失败**（2026-12-08 完成）：`test_hidden_capture_still_restores_when_app_activated` 只在 `close()` 附近 patch 非托盘平台，`_on_app_state` 在 patch 外按真实平台（Linux=generic 托盘平台）判断而不恢复，导致 `quality (gui)` 在 Ubuntu 失败、阻断 0.1.5 发版。将断言与激活调用一并纳入 patch 上下文，使用例平台无关；本地 macOS 通过。发布流程改用 `workflow_dispatch` 重跑 0.1.5。

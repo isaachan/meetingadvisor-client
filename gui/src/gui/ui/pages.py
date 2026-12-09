@@ -4,7 +4,7 @@ from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (QCheckBox, QDialog, QHBoxLayout, QLabel,
                                QLineEdit, QPushButton, QVBoxLayout, QWidget)
 
-from ..config import DEFAULT_AUTO_CONNECT, DEFAULT_SERVER_URL
+from ..config import DEFAULT_AUTO_CONNECT, DEFAULT_AUTO_START, DEFAULT_SERVER_URL
 
 BASE_STYLE = '''
     QWidget { background: #f7f8fa; color: #263242; font-size: 14px; }
@@ -18,7 +18,7 @@ BASE_STYLE = '''
 
 
 class SettingsPage(QWidget):
-    saved = Signal(str, bool)
+    saved = Signal(str, bool, bool)
     logout_clicked = Signal()
 
     def __init__(self, parent=None):
@@ -34,6 +34,9 @@ class SettingsPage(QWidget):
         self.auto_checkbox = QCheckBox('发现会话后自动连接')
         self.auto_checkbox.setChecked(DEFAULT_AUTO_CONNECT)
         layout.addWidget(self.auto_checkbox)
+        self.auto_start_checkbox = QCheckBox('开机自动启动')
+        self.auto_start_checkbox.setChecked(DEFAULT_AUTO_START)
+        layout.addWidget(self.auto_start_checkbox)
         self.error_label = QLabel('')
         self.error_label.setStyleSheet('color: #c6504b')
         layout.addWidget(self.error_label)
@@ -52,11 +55,13 @@ class SettingsPage(QWidget):
         layout.addLayout(buttons)
 
     def _emit_saved(self):
-        self.saved.emit(self.url_edit.text().strip(), self.auto_checkbox.isChecked())
+        self.saved.emit(self.url_edit.text().strip(), self.auto_checkbox.isChecked(),
+                        self.auto_start_checkbox.isChecked())
 
     def _restore_defaults(self):
         self.url_edit.setText(DEFAULT_SERVER_URL)
         self.auto_checkbox.setChecked(DEFAULT_AUTO_CONNECT)
+        self.auto_start_checkbox.setChecked(DEFAULT_AUTO_START)
         self.show_error('')
 
     def show_error(self, message):
@@ -75,7 +80,7 @@ class SettingsDialog(QDialog):
         layout.setContentsMargins(0, 0, 0, 0)
         self.page = SettingsPage()
         layout.addWidget(self.page)
-        self.resize(360, 260)
+        self.resize(360, 300)
 
 
 class LoginPage(QWidget):

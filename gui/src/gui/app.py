@@ -762,22 +762,23 @@ class MainWindow(QMainWindow):
         self._sync_tray_update()
         if self.controller.quitting:
             return
-        message = str(payload.get('error') or '未知错误')
         if stage == 'check':
             if self._manual_check:
                 self._manual_check = False
                 QMessageBox.information(self, '检查更新',
-                                        f'检查更新失败：{message}')
+                                        '暂时无法检查更新，请稍后重试。')
             return
         decision = payload.get('decision') or self._download_decision or {}
         if decision.get('kind') == KIND_FORCED or \
                 self.controller.state == 'update_required':
             QMessageBox.warning(self, '更新失败',
-                                f'自动更新失败：{message}\n请手动下载并安装。')
+                                '自动更新未能完成，请手动下载并安装新版本。')
             self._show_forced_dialog(can_download=False)
         else:
+            message = ('更新暂时无法安装，请稍后重试。' if stage == 'prepare'
+                       else '更新下载未完成，请稍后重试。')
             QMessageBox.warning(self, '更新失败',
-                                f'{"更新安装准备失败" if stage == "prepare" else "更新下载失败"}：{message}')
+                                message)
 
     def _close_recommended_dialog(self):
         if self._recommended_dialog is not None:
@@ -853,13 +854,13 @@ class MainWindow(QMainWindow):
         if self._apply_pending:
             try:
                 outcome = self.updater.commit()
-            except Exception as exc:  # noqa: BLE001 - manual fallback keeps app alive
+            except Exception:  # noqa: BLE001 - manual fallback keeps app alive
                 self._apply_pending = False
                 self._resume_after_update()
                 LOG.exception('update commit failed')
                 QMessageBox.critical(
                     self, '更新失败',
-                    f'更新未能完成：{exc}\n请手动下载并安装新版本。')
+                    '更新未能完成，请手动下载并安装新版本。')
                 return
             self._apply_pending = False
             if outcome == 'deferred':

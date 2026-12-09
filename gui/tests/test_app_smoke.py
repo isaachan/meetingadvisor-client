@@ -203,15 +203,32 @@ class AppSmokeTests(unittest.TestCase):
 
     def test_update_failure_menu_distinguishes_stages_and_check_retries_check(self):
         stub = self._stub_updater()
+        detail = '<urlopen error timed out>'
+        messages = {'check': '暂时无法检查更新，请稍后重试。',
+                    'download': '更新下载未完成，请稍后重试。',
+                    'prepare': '更新暂时无法安装，请稍后重试。'}
         for stage, label in (('check', '检查更新失败'), ('download', '下载更新失败'),
                              ('prepare', '更新安装准备失败')):
             with self.subTest(stage=stage), \
-                    patch.object(QMessageBox, 'warning'), \
+                    patch.object(QMessageBox, 'warning') as warning, \
+                    patch.object(QMessageBox, 'information') as info, \
                     self.assertLogs('gui.app', level='ERROR') as logs:
                 stub.state = 'failed'
-                self.window._on_update_failed({'stage': stage, 'error': 'diagnostic test'})
+                self.window._manual_check = True
+                self.window._on_update_failed({'stage': stage, 'error': detail})
                 self.assertEqual(self.window.tray.update_action.text(), f'{label}，点击重试')
                 self.assertIn(f'stage={stage}', '\n'.join(logs.output))
+                self.assertIn(detail, '\n'.join(logs.output))
+                dialog = info if stage == 'check' else warning
+                self.assertEqual(dialog.call_args.args[2], messages[stage])
+        with patch.object(QMessageBox, 'warning') as warning, \
+                patch.object(self.window, '_show_forced_dialog'), \
+                self.assertLogs('gui.app', level='ERROR') as logs:
+            self.window._on_update_failed({'stage': 'prepare', 'error': detail,
+                                          'decision': {'kind': 'forced'}})
+        self.assertEqual(warning.call_args.args[2],
+                         '自动更新未能完成，请手动下载并安装新版本。')
+        self.assertIn(detail, '\n'.join(logs.output))
         # A previous available version must not turn a failed check retry into download.
         self.window._available_decision = {'version': '0.1.6'}
         self.window._update_failure_stage = 'check'
@@ -317,11 +334,15 @@ class AppSmokeTests(unittest.TestCase):
     def test_apply_update_error_falls_back_to_manual(self):
         stub = self._stub_updater()
         stub.commit_result = RuntimeError('boom')
-        with patch.object(QMessageBox, 'critical') as critical:
+        with patch.object(QMessageBox, 'critical') as critical, \
+                self.assertLogs('gui.app', level='ERROR') as logs:
             self.window._apply_update()
         self.assertEqual(stub.commit_calls, 1)
         self.assertFalse(self.window._apply_pending)
         critical.assert_called_once()
+        self.assertEqual(critical.call_args.args[2],
+                         '更新未能完成，请手动下载并安装新版本。')
+        self.assertIn('RuntimeError: boom', '\n'.join(logs.output))
 
     def test_apply_update_cancelled_while_capturing_stays(self):
         self.login_with_stored_token()

@@ -24,7 +24,7 @@ LOG = logging.getLogger(__name__)
 
 
 class UpdateError(Exception):
-    """Manifest or download failure; ``str`` is safe to show to the user."""
+    """Manifest or download diagnostics for logs, not user-facing copy."""
 
 
 def _request(url):

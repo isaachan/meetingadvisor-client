@@ -76,15 +76,14 @@ class GuiE2eTests(unittest.TestCase):
         self.assertEqual(poll['user']['open_id'], 'ou_A')
         self.assertEqual(poll['user']['email'], 'ou_A@stub.local')
 
-        # 2) GUI 登录后飞书已授权，入会仅要求补齐 NSDP 和 Jira。
+        # 2) GUI 登录后飞书已授权，入会仅要求补齐 Jira；NSDP 可选。
         self.assertEqual(self.api.sessions(device_token)['sessions'], [])
         with self.assertRaises(error.HTTPError) as caught:
             http_post_json(f'http://127.0.0.1:{bed.ports["api"]}/sessions',
                            {'owner_open_id': 'ou_A', 'meeting_ref': {'no': '123456789'}},
                            key='gui-e2e-missing')
         missing = json.loads(caught.exception.read())['error']['missing_credentials']
-        self.assertEqual([item['provider'] for item in missing], ['nsdp', 'jira'])
-        bed.token_submit('ou_A', 'nsdp', 'stub-nsdp-token')
+        self.assertEqual([item['provider'] for item in missing], ['jira'])
         bed.token_submit('ou_A', 'jira', 'stub-jira-token')
         status, created = http_post_json(
             f'http://127.0.0.1:{bed.ports["api"]}/sessions',

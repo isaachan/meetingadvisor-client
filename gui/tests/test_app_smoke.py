@@ -201,6 +201,26 @@ class AppSmokeTests(unittest.TestCase):
         self.assertEqual(stub.check_calls, 1)
         info.assert_called_once()
 
+    def test_update_failure_menu_distinguishes_stages_and_check_retries_check(self):
+        stub = self._stub_updater()
+        for stage, label in (('check', '检查更新失败'), ('download', '下载更新失败'),
+                             ('prepare', '更新安装准备失败')):
+            with self.subTest(stage=stage), \
+                    patch.object(QMessageBox, 'warning'), \
+                    self.assertLogs('gui.app', level='ERROR') as logs:
+                stub.state = 'failed'
+                self.window._on_update_failed({'stage': stage, 'error': 'diagnostic test'})
+                self.assertEqual(self.window.tray.update_action.text(), f'{label}，点击重试')
+                self.assertIn(f'stage={stage}', '\n'.join(logs.output))
+        # A previous available version must not turn a failed check retry into download.
+        self.window._available_decision = {'version': '0.1.6'}
+        self.window._update_failure_stage = 'check'
+        with patch.object(self.window, '_check_updates') as check, \
+                patch.object(self.window, '_show_recommended') as recommend:
+            self.window._on_update_action()
+        check.assert_called_once_with(manual=True)
+        recommend.assert_not_called()
+
     def test_update_check_preserves_connection_state_and_existing_errors(self):
         page = self.window.dashboard_page
         session = self.client.sessions_payload['sessions'][0]

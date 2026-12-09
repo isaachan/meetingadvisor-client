@@ -370,6 +370,7 @@ class MainWindow(QMainWindow):
         self._ready_decision = None
         self._manual_check = False
         self._checking_updates = False
+        self._update_failure_stage = None
         self._recommended_dialog = None
         self._force_dialog = None
         self._download_dialog = None
@@ -535,9 +536,13 @@ class MainWindow(QMainWindow):
     # -- updates --------------------------------------------------------------
 
     def _check_updates(self, manual=False):
+        LOG.info('update check requested source=%s state=%s checking=%s quitting=%s',
+                 'manual' if manual else 'automatic', self.updater.state,
+                 self._checking_updates, self.controller.quitting)
         if self.controller.quitting:
             return
         if self._checking_updates:
+            LOG.info('update check merged with active request manual=%s', manual)
             self._manual_check = self._manual_check or manual
             return
         if not self.updater.start_check():
@@ -579,11 +584,19 @@ class MainWindow(QMainWindow):
             self.tray.set_update(
                 f'有新版本 {version}' if version else '有新版本', enabled=True)
         elif state == 'failed':
-            self.tray.set_update('更新失败，点击重试', enabled=True)
+            label = {'check': '检查更新失败', 'download': '下载更新失败',
+                     'prepare': '更新安装准备失败'}.get(
+                         self._update_failure_stage or '', '更新失败')
+            self.tray.set_update(f'{label}，点击重试', enabled=True)
         else:
             self.tray.set_update(None)
 
     def _on_update_action(self):
+        LOG.info('update menu action state=%s failure_stage=%s',
+                 self.updater.state, self._update_failure_stage)
+        if self.updater.state == 'failed' and self._update_failure_stage == 'check':
+            self._check_updates(manual=True)
+            return
         if self.updater.state == 'ready':
             self._apply_update()
         elif self.updater.state == 'downloading':
@@ -740,6 +753,10 @@ class MainWindow(QMainWindow):
     def _on_update_failed(self, payload):
         self._close_download_dialog()
         stage = payload.get('stage')
+        self._update_failure_stage = stage
+        LOG.error('update failure received stage=%s manual=%s current=%s target=%s error=%s',
+                  stage, self._manual_check, __version__,
+                  (payload.get('decision') or {}).get('version'), payload.get('error'))
         if stage == 'check':
             self._checking_updates = False
         self._sync_tray_update()
@@ -760,7 +777,7 @@ class MainWindow(QMainWindow):
             self._show_forced_dialog(can_download=False)
         else:
             QMessageBox.warning(self, '更新失败',
-                                f'更新下载失败：{message}')
+                                f'{"更新安装准备失败" if stage == "prepare" else "更新下载失败"}：{message}')
 
     def _close_recommended_dialog(self):
         if self._recommended_dialog is not None:

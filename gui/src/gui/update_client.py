@@ -6,9 +6,11 @@ so corporate system proxies keep working; loopback test servers stay direct.
 
 import hashlib
 import json
+import logging
 import os
 import platform
 import sys
+import time
 from pathlib import Path
 from urllib import error, request
 
@@ -18,6 +20,7 @@ MANIFEST_URL = ('https://github.com/isaachan/meetingadvisor-client'
                 '/releases/latest/download/latest.json')
 USER_AGENT = 'meeting-advisor-gui'
 CHUNK_SIZE = 1 << 20
+LOG = logging.getLogger(__name__)
 
 
 class UpdateError(Exception):
@@ -30,17 +33,31 @@ def _request(url):
 
 def fetch_manifest(*, opener=None, timeout=10.0, url=MANIFEST_URL):
     """Fetch and structurally validate the release manifest."""
+    started = time.monotonic()
+    LOG.info('update manifest request url=%s timeout=%s', url, timeout)
     opener = opener or _opener_for(url)
     try:
         with opener.open(_request(url), timeout=timeout) as response:
+            LOG.info('update manifest response status=%s', getattr(response, 'status', None))
             raw = response.read()
     except (error.URLError, TimeoutError, OSError) as exc:
+        LOG.exception('update manifest request failed url=%s elapsed=%.3fs',
+                      url, time.monotonic() - started)
         raise UpdateError(f'清单获取失败: {exc}') from exc
     try:
         payload = json.loads(raw)
     except (ValueError, UnicodeDecodeError) as exc:
+        LOG.exception('update manifest JSON invalid url=%s bytes=%d', url, len(raw))
         raise UpdateError('清单不是合法 JSON') from exc
-    return _validate_manifest(payload)
+    try:
+        result = _validate_manifest(payload)
+    except UpdateError:
+        LOG.exception('update manifest validation failed url=%s bytes=%d', url, len(raw))
+        raise
+    LOG.info('update manifest validated url=%s version=%s assets=%s bytes=%d elapsed=%.3fs',
+             url, result['version'], sorted(result['assets']), len(raw),
+             time.monotonic() - started)
+    return result
 
 
 def _validate_manifest(payload):
@@ -93,6 +110,10 @@ def download(asset, dest_dir, *, opener=None, timeout=60.0, progress=None):
     sha256 match. A failure removes the partial file. ``progress`` is called
     with ``(received, total)`` after every chunk.
     """
+    started = time.monotonic()
+    LOG.info('update asset request url=%s name=%s expected_size=%s expected_sha256=%s '
+             'directory=%s timeout=%s', asset['url'], asset['name'], asset['size'],
+             asset['sha256'], dest_dir, timeout)
     name = os.path.basename(asset['name'])
     if not name or name in ('.', '..'):
         raise UpdateError('资产文件名非法')
@@ -107,6 +128,7 @@ def download(asset, dest_dir, *, opener=None, timeout=60.0, progress=None):
     size = 0
     try:
         with opener.open(_request(url), timeout=timeout) as response:
+            LOG.info('update asset response status=%s', getattr(response, 'status', None))
             with part.open('wb') as handle:
                 while True:
                     chunk = response.read(CHUNK_SIZE)
@@ -118,14 +140,24 @@ def download(asset, dest_dir, *, opener=None, timeout=60.0, progress=None):
                     if progress is not None:
                         progress(size, total)
         if size != total:
+            LOG.error('update asset size mismatch expected=%d actual=%d', total, size)
             raise UpdateError('下载大小与清单不一致')
         if digest.hexdigest().lower() != asset['sha256'].lower():
+            LOG.error('update asset checksum mismatch expected=%s actual=%s',
+                      asset['sha256'], digest.hexdigest())
             raise UpdateError('下载校验和与清单不一致')
         os.replace(part, dest)
     except UpdateError:
+        LOG.exception('update asset verification failed url=%s received=%d elapsed=%.3fs',
+                      url, size, time.monotonic() - started)
         part.unlink(missing_ok=True)
         raise
     except (error.URLError, TimeoutError, OSError) as exc:
+        LOG.exception('update asset download failed url=%s received=%d expected=%d '
+                      'destination=%s elapsed=%.3fs', url, size, total, dest,
+                      time.monotonic() - started)
         part.unlink(missing_ok=True)
         raise UpdateError(f'下载失败: {exc}') from exc
+    LOG.info('update asset verified destination=%s bytes=%d sha256=%s elapsed=%.3fs',
+             dest, size, digest.hexdigest(), time.monotonic() - started)
     return dest

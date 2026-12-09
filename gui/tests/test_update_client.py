@@ -2,6 +2,8 @@ import hashlib
 import json
 import tempfile
 import unittest
+from unittest.mock import Mock
+from urllib.error import HTTPError
 from pathlib import Path
 
 from gui.update_client import (
@@ -70,6 +72,20 @@ class FetchManifestTests(unittest.TestCase):
         with self.assertRaises(UpdateError):
             fetch_manifest(opener=_Opener(b'{not json'))
 
+    def test_http_failure_logs_url_status_timeout_and_exception(self):
+        opener = Mock()
+        opener.open.side_effect = HTTPError('https://example.test/latest.json',
+                                           503, 'Unavailable', {}, None)
+        with self.assertLogs('gui.update_client', level='INFO') as logs:
+            with self.assertRaises(UpdateError):
+                fetch_manifest(opener=opener, timeout=3,
+                               url='https://example.test/latest.json')
+        output = '\n'.join(logs.output)
+        self.assertIn('url=https://example.test/latest.json timeout=3', output)
+        self.assertIn('HTTP Error 503', output)
+        self.assertIn('elapsed=', output)
+        self.assertTrue(logs.records[-1].exc_info)
+
     def test_rejects_missing_assets_or_fields(self):
         for payload in (
             {'version': '0.1.6'},
@@ -117,9 +133,15 @@ class DownloadTests(unittest.TestCase):
         asset = dict(manifest_for(payload)['assets']['windows-x64'])
         asset['sha256'] = '0' * 64
         with tempfile.TemporaryDirectory() as tmp:
-            with self.assertRaises(UpdateError):
-                download(asset, tmp, opener=_Opener(payload))
+            with self.assertLogs('gui.update_client', level='INFO') as logs:
+                with self.assertRaises(UpdateError):
+                    download(asset, tmp, opener=_Opener(payload))
             self.assertEqual(list(Path(tmp).iterdir()), [])
+            output = '\n'.join(logs.output)
+            self.assertIn('checksum mismatch expected=' + '0' * 64, output)
+            self.assertIn('actual=' + hashlib.sha256(payload).hexdigest(), output)
+            self.assertIn('url=https://example.test/pkg.bin', output)
+            self.assertIn(f'received={len(payload)}', output)
 
     def test_size_mismatch_removes_partial(self):
         payload = b'hello update'

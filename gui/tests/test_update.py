@@ -144,9 +144,39 @@ class UpdaterTests(unittest.TestCase):
         updater = self.make_updater(fetch_manifest=boom)
         failed = []
         updater.failed.connect(failed.append)
-        updater._run_check()
+        with self.assertLogs('gui.update', level='INFO') as logs:
+            updater._run_check()
         self.assertEqual(updater.state, 'failed')
         self.assertEqual(failed[0]['stage'], 'check')
+        output = '\n'.join(logs.output)
+        self.assertIn('update check failed current=0.1.5 elapsed=', output)
+        self.assertIn('UpdateError: offline', output)
+        self.assertTrue(any(record.exc_info for record in logs.records))
+
+    def test_unexpected_check_error_is_logged_and_reported(self):
+        def boom(**_):
+            raise RuntimeError('unexpected')
+        updater = self.make_updater(fetch_manifest=boom)
+        failed = []
+        updater.failed.connect(failed.append)
+        with self.assertLogs('gui.update', level='ERROR') as logs:
+            updater._run_check()
+        self.assertEqual(failed, [{'stage': 'check', 'error': 'unexpected'}])
+        self.assertEqual(updater.state, 'failed')
+        self.assertIn('RuntimeError: unexpected', '\n'.join(logs.output))
+
+    def test_prepare_failure_is_distinct_from_download_failure(self):
+        updater = self.make_updater()
+        failed = []
+        updater.failed.connect(failed.append)
+        with patch.object(self.installer, 'prepare', side_effect=OSError('disk full')), \
+                self.assertLogs('gui.update', level='INFO') as logs:
+            updater._run_download({'version': '0.1.6', 'asset': {'name': 'pkg.bin'}})
+        self.assertEqual(failed[0]['stage'], 'prepare')
+        output = '\n'.join(logs.output)
+        self.assertIn('update prepare started archive=', output)
+        self.assertIn('update prepare failed current=0.1.5 target=0.1.6', output)
+        self.assertIn('OSError: disk full', output)
 
     def test_download_prepares_and_emits_ready(self):
         updater = self.make_updater()

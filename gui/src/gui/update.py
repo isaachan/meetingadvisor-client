@@ -7,7 +7,10 @@ connection).
 """
 
 import logging
+import platform
+import sys
 import threading
+import time
 
 from PySide6.QtCore import QObject, Signal
 
@@ -91,13 +94,24 @@ class Updater(QObject):
         self._busy = False
         self._lock = threading.Lock()
         self._thread = None
+        self._stage = None
 
     # -- synchronous core (tests call these directly) -------------------------
 
     def check_now(self, *, opener=None):
+        started = time.monotonic()
+        LOG.info('update check started current=%s platform=%s machine=%s min_supported=%s',
+                 self.current_version, sys.platform, platform.machine(),
+                 self._server_min_supported)
         manifest = self._fetch_manifest(opener=opener)
         self._manifest = manifest
-        return self._decide(manifest)
+        decision = self._decide(manifest)
+        asset = decision.get('asset')
+        LOG.info('update check completed current=%s latest=%s kind=%s asset=%s elapsed=%.3fs',
+                 self.current_version, manifest.get('version'), decision['kind'],
+                 asset.get('name') if isinstance(asset, dict) else None,
+                 time.monotonic() - started)
+        return decision
 
     def _decide(self, manifest):
         return decide(manifest, self.current_version,
@@ -109,17 +123,35 @@ class Updater(QObject):
         return self._decide(self._manifest)
 
     def download_now(self, decision, *, opener=None):
+        self._stage = 'download'
+        started = time.monotonic()
         asset = decision.get('asset')
+        LOG.info('update download started current=%s target=%s asset=%s',
+                 self.current_version, decision.get('version'), (asset or {}).get('name'))
         if not asset:
             raise UpdateError('没有适用于本机的更新包')
         archive = self._download(
             asset, self._update_root(), opener=opener,
             progress=lambda received, total: self.progress.emit(received, total))
+        self._stage = 'prepare'
+        LOG.info('update prepare started archive=%s download_elapsed=%.3fs',
+                 archive, time.monotonic() - started)
         self._installer_or_default().prepare(archive)
+        LOG.info('update prepare completed target=%s archive=%s total_elapsed=%.3fs',
+                 decision.get('version'), archive, time.monotonic() - started)
         return {'decision': decision, 'archive': str(archive)}
 
     def commit(self):
-        return self._installer_or_default().commit()
+        started = time.monotonic()
+        LOG.info('update commit started current=%s', self.current_version)
+        try:
+            outcome = self._installer_or_default().commit()
+        except Exception:
+            LOG.exception('update commit failed elapsed=%.3fs', time.monotonic() - started)
+            raise
+        LOG.info('update commit completed outcome=%s elapsed=%.3fs',
+                 outcome, time.monotonic() - started)
+        return outcome
 
     # -- background wrappers (results via queued signals) ---------------------
 
@@ -132,6 +164,7 @@ class Updater(QObject):
     def _spawn(self, work):
         with self._lock:
             if self._busy:
+                LOG.info('update worker request skipped busy=True state=%s', self.state)
                 return False
             self._busy = True
         self._thread = threading.Thread(target=self._run, args=(work,), daemon=True)
@@ -148,9 +181,13 @@ class Updater(QObject):
                 self._busy = False
 
     def _run_check(self):
+        self._stage = 'check'
+        started = time.monotonic()
         try:
             decision = self.check_now()
-        except UpdateError as exc:
+        except Exception as exc:
+            LOG.exception('update check failed current=%s elapsed=%.3fs',
+                          self.current_version, time.monotonic() - started)
             self._set_state('failed')
             self.failed.emit({'stage': 'check', 'error': str(exc)})
             return
@@ -161,13 +198,17 @@ class Updater(QObject):
         self.available.emit(decision)
 
     def _run_download(self, decision):
+        self._stage = 'download'
+        started = time.monotonic()
         self._set_state('downloading')
         try:
             result = self.download_now(decision)
         except Exception as exc:  # noqa: BLE001 - report download/prepare failure
-            LOG.exception('update download failed')
+            LOG.exception('update %s failed current=%s target=%s elapsed=%.3fs',
+                          self._stage, self.current_version, decision.get('version'),
+                          time.monotonic() - started)
             self._set_state('failed')
-            self.failed.emit({'stage': 'download', 'error': str(exc),
+            self.failed.emit({'stage': self._stage, 'error': str(exc),
                               'decision': decision})
             return
         self._set_state('ready')
@@ -176,9 +217,11 @@ class Updater(QObject):
     def _installer_or_default(self):
         if self._installer is None:
             self._installer = platforms.installer()
+            LOG.info('update installer selected type=%s', type(self._installer).__name__)
         return self._installer
 
     def _set_state(self, state):
+        LOG.info('update state %s -> %s stage=%s', self.state, state, self._stage)
         self.state = state
         self.state_changed.emit(state)
 

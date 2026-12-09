@@ -8,6 +8,8 @@
 
 - [x] **T33 · 同步 NSDP 可选凭据的跨仓 E2E**（2026-12-09 完成）：按 server T41 契约仅断言缺少 Jira，移除 NSDP 提交；无 NSDP 凭据的完整 GUI 建会、采集和结束链路通过，ruff、pyright、gui 184 项及 recorder 60 项单测通过。
 
+- [x] **T32 · 排查 Windows mic 图标黑灰闪烁**（2026-12-08 完成）：见 [排查记录](docs/plans/2026-12-08-windows-mic-flicker.md)。确认图标直接跟随采集状态；用真实检测器、采集源和 Dashboard 配合假设备，复现短暂未知导致 `open → unknown → open`、大圆保持绿色，同时麦克风流关闭重开。Windows UIA 控件读取缺失或扫描超过 2 秒是待真机确认的触发路径，截图不能排除设备异常。相关 16 项单测通过；本轮仅排查与记录。
+
 - [x] **T31 · 修复 Linux CI 上隐藏恢复用例误失败**（2026-12-08 完成）：`test_hidden_capture_still_restores_when_app_activated` 只在 `close()` 附近 patch 非托盘平台，`_on_app_state` 在 patch 外按真实平台（Linux=generic 托盘平台）判断而不恢复，导致 `quality (gui)` 在 Ubuntu 失败、阻断 0.1.5 发版。将断言与激活调用一并纳入 patch 上下文，使用例平台无关；本地 macOS 通过。发布流程改用 `workflow_dispatch` 重跑 0.1.5。
 
 - [x] **T30 · 未进飞书会议时状态圆圈误显示绿色**（2026-12-08 完成）：见 [实现计划](docs/plans/2026-12-08-meeting-presence-green.md)。T10 把「已连接」改为只看 loopback 上行，Windows loopback 挂常驻飞书进程、未开会也推静音帧并连通，导致绿色。改用检测器已有的 `in_meeting` 门控绿色（与麦克风状态/上行解耦，保留 T10 防误红收益），并区分「等待入会」文案；缺失该信号时回退仅看 loopback。Windows/macOS mic 的 `stats()` 带出 `in_meeting`。gui 184 tests、recorder 60 tests、ruff、pyright 通过；Windows 真机待验收。

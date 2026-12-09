@@ -36,7 +36,10 @@ class CaptureJob:
         if missing:
             raise ValueError(f'recorder args missing: {missing}')
         self.args = dict(recorder_args)
-        self.out_root = Path(out_root)
+        # Keep each meeting's retention separate (mirrors recorder CLI's
+        # <data-root>/recorder/audio/<session> layout) so a new session never
+        # overwrites the previous meeting's wav files.
+        self.out_root = Path(out_root) / self.args['session']
         self._sources = sources  # injectable (tests); None = real sources
         self._poll_interval = poll_interval
         self._stop = threading.Event()

@@ -127,7 +127,7 @@ class CaptureJobTests(unittest.TestCase):
         self.assertTrue(job.wait(timeout=15))
         self.assertEqual(job.result['exit_code'], 0)
         self.assertEqual(self.server.stream_ends.get('loopback'), 30)
-        self.assertTrue((self.out_root / 'loopback.wav').exists())
+        self.assertTrue((self.out_root / ARGS['session'] / 'loopback.wav').exists())
         self.assertEqual(job.state, 'stopped')
 
     def test_interrupt_stop_has_no_stream_end(self):
@@ -154,6 +154,13 @@ class CaptureJobTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             CaptureJob({'session': 's', 'url': 'ws://x/ingest'},
                         out_root=self.out_root, sources=[FakeSource('loopback')])
+
+    def test_out_root_is_scoped_by_session(self):
+        first, _ = self.make_job(session='s-alpha')
+        second, _ = self.make_job(session='s-beta')
+        self.assertEqual(first.out_root, self.out_root / 's-alpha')
+        self.assertEqual(second.out_root, self.out_root / 's-beta')
+        self.assertNotEqual(first.out_root, second.out_root)
 
     def test_failed_source_start_is_reported_and_finishes(self):
         class BrokenSource(FakeSource):

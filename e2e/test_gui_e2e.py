@@ -117,7 +117,7 @@ class GuiE2eTests(unittest.TestCase):
             job.request_stop()
             self.assertTrue(job.wait(timeout=15))
             self.assertEqual(job.result['exit_code'], 0)
-            self.assertTrue((Path(tmp) / 'loopback.wav').exists())
+            self.assertTrue((Path(tmp) / args['session'] / 'loopback.wav').exists())
 
         # 5) 源 drained（stream_end 已确认）
         self.assertTrue(wait_until(lambda: self.source_drained(session_id)),

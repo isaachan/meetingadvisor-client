@@ -34,8 +34,7 @@ SESSION_POLL_CAPTURING_MS = 5_000
 CAPTURE_STATS_INTERVAL_MS = 1_000
 UPDATE_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000
 UPDATE_CHECK_DELAY_MS = 3_000
-RELEASES_URL = ('https://github.com/isaachan/meetingadvisor-client'
-                '/releases')
+RELEASES_URL = 'http://meetingadvisor.nioint.com/#download'
 WINDOW_SIDE = 240
 
 

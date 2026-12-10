@@ -41,7 +41,7 @@ GUI 安装包通过 GitHub Releases 分发（仓库 public，下载无需登录�
 
 客户端从 `releases/latest/download/latest.json` 检查推荐升级；强制升级由服务端 `--gui-min-supported` / `GUI_MIN_SUPPORTED` 返回的 426 决定，契约见 [CONTRACT.md](../CONTRACT.md)。
 
-版本号未变则不会重复构建（同一版本已有 Release 会跳过）。也可在 Actions 中手动运行 `GUI release` workflow。下载页：<https://github.com/isaachan/meetingadvisor-client/releases>。
+版本号未变则不会重复构建（同一版本已有 Release 会跳过）。也可在 Actions 中手动运行 `GUI release` workflow。下载页：<http://meetingadvisor.nioint.com/#download>。
 
 ### macOS（.app）
 

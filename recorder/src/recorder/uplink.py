@@ -8,7 +8,6 @@ stream_end; clean stops (--duration, orderly shutdown) do.
 """
 import json
 import logging
-import queue
 import struct
 import threading
 import time
@@ -50,7 +49,6 @@ class SourceUplink:
                  token, speaker=None, window=4096, clock=time.time,
                  reconnect_limit=8, handshake_timeout=10):
         self.source_id = source_id
-        self.controls = queue.Queue()
         self.session_id = session_id
         self.event = event
         self.url = url
@@ -61,11 +59,13 @@ class SourceUplink:
         self.reconnect_limit = reconnect_limit
         self.handshake_timeout = handshake_timeout
         self.buffer: deque[tuple[int, bytes, float]] = deque(maxlen=window)
+        # Each boundary follows the last PCM frame offered before gap_begin.
+        self._gaps: deque[int] = deque()
+        self._gap_sent_through = -1  # capture sequence, on this connection only
         self._buffer_ready = threading.Condition()
         self._sequence_base = 0
         self._resume = False
         self._finish_requested = False
-        self._ending = False
         self.acked = 0
         self._sent_upto = 0  # highest sequence sent on the CURRENT connection
         self.last_seq = 0
@@ -98,14 +98,22 @@ class SourceUplink:
                 return
             wall = self.clock() + (item.captured_monotonic - time.monotonic())
             with self._buffer_ready:
+                if self._finish_requested:
+                    return
                 if len(self.buffer) == self.window:
                     self.dropped_frames += 1
                 self.last_seq = item.seq
                 self.buffer.append((item.seq, pcm, wall))
+                if self.buffer:
+                    # No retained PCM separates gaps older than the window.
+                    while len(self._gaps) > 1 and self._gaps[1] < self.buffer[0][0]:
+                        self._gaps.popleft()
                 self._buffer_ready.notify()
-        elif isinstance(item, SourceEvent):
-            if item.type in ('gap_begin',):
-                self.controls.put_nowait({'type': 'gap'})
+        elif isinstance(item, SourceEvent) and item.type == 'gap_begin':
+            with self._buffer_ready:
+                if not self._finish_requested and (not self._gaps or self._gaps[-1] != self.last_seq):
+                    self._gaps.append(self.last_seq)
+                    self._buffer_ready.notify()
 
     # -- streaming ---------------------------------------------------------------
 
@@ -120,7 +128,6 @@ class SourceUplink:
 
     def stop_clean(self):
         """Clean stop: request stream_end (used for --duration / orderly exit)."""
-        self.controls.put({'type': 'stream_end'})
         with self._buffer_ready:
             self._finish_requested = True
             self._buffer_ready.notify()
@@ -166,6 +173,7 @@ class SourceUplink:
         with self._buffer_ready:
             self.dropped_frames += len(self.buffer)
             self.buffer.clear()
+            self._gaps.clear()
             self.last_seq = 0
             self.acked = self._sent_upto = self._sequence_base = 0
             self._resume = False
@@ -204,46 +212,29 @@ class SourceUplink:
             if message.get('type') != 'started':
                 raise UplinkExit(3, f'unexpected greeting: {message.get("type")}')
             server_acked = int(message.get('acked_sequence') or 0)
+            # A new connection has a fresh recognizer. Gaps preceding PCM
+            # that won't be replayed can be forgotten; the others must travel
+            # with the same before/after ordering as on the first connection.
+            self._gap_sent_through = self._sequence_base + server_acked if resume else -1
             self._trim(server_acked)
             self._sent_upto = self.acked
             self._resume = True
             self._log('started', stream_id=message.get('stream_id'), server_acked=server_acked)
             self.connected.set()
             while not self.stopped.is_set():
-                if self._ending:
+                with self._buffer_ready:
+                    if (not self._finish_requested and
+                            self.last_seq - self._sequence_base <= self._sent_upto and
+                            (not self._gaps or self._gaps[-1] <= self._gap_sent_through)):
+                        self._buffer_ready.wait(timeout=0.02)
+                    pending = list(self.buffer)
+                    gaps = [g for g in self._gaps if g > self._gap_sent_through]
+                    finishing = self._finish_requested
+                if self.stopped.is_set():
+                    return
+                if self._send_pending(ws, pending, gaps, first_sequence) and finishing:
                     self._stream_end(ws)
                     return
-                # Short control wait: a 0.1s block here throttled the whole
-                # loop to ~1 frame per 0.26s (≈25% realtime, 2026-11-13
-                # real-meeting finding); batch-send + brief polls instead.
-                try:
-                    control = self.controls.get(timeout=0.02)
-                except queue.Empty:
-                    control = None
-                if control is not None:
-                    if control.get('type') == 'stream_end':
-                        self._ending = True
-                        continue
-                    if control.get('type') == 'gap':
-                        ws.send(json.dumps({'type': 'gap'}))
-                sent = 0
-                # Frames stay in the buffer until acked (contract §4.2: buffer
-                # everything un-acked); a mid-batch disconnect therefore loses
-                # nothing — the reconnect resends from acked+1. Scan to the
-                # first unsent frame: the head may still be awaiting its ack.
-                with self._buffer_ready:
-                    pending = list(self.buffer)
-                for capture_seq, pcm, _ in pending:
-                    seq = capture_seq - self._sequence_base
-                    if seq <= self._sent_upto:
-                        continue
-                    if (sent >= _SEND_BATCH or
-                            seq - max(self.acked, first_sequence - 1) > _MAX_INFLIGHT):
-                        break  # too far ahead of the acked cursor; wait
-                    ws.send(struct.pack('<I', seq) + pcm)
-                    self.sent_frames += 1
-                    self._sent_upto = seq
-                    sent += 1
                 for _ in range(4):
                     message = _recv_json(ws, timeout=0.005)
                     if message is None:
@@ -259,17 +250,38 @@ class SourceUplink:
                         self.stopped.set()
                         return
 
-    def _stream_end(self, ws):
-        with self._buffer_ready:
-            last = max(self.acked, self.last_seq - self._sequence_base)
-            pending = list(self.buffer)
+    def _send_pending(self, ws, pending, gaps, first_sequence):
+        """Merge PCM and boundaries from one snapshot; False if batch/ACK limited."""
+        boundaries = iter(gaps)
+        gap = next(boundaries, None)
+        sent = 0
         for capture_seq, pcm, _ in pending:
             seq = capture_seq - self._sequence_base
             if seq <= self._sent_upto:
                 continue
+            while gap is not None and gap < capture_seq:
+                self._send_gap(ws, gap)
+                gap = next(boundaries, None)
+            if (sent >= _SEND_BATCH or
+                    seq - max(self.acked, first_sequence - 1) > _MAX_INFLIGHT):
+                return False
             ws.send(struct.pack('<I', seq) + pcm)
             self.sent_frames += 1
-        self._sent_upto = max(self._sent_upto, last)
+            self._sent_upto = seq
+            sent += 1
+        while gap is not None:
+            self._send_gap(ws, gap)
+            gap = next(boundaries, None)
+        return True
+
+    def _send_gap(self, ws, boundary):
+        ws.send(json.dumps({'type': 'gap'}))
+        self._gap_sent_through = boundary
+        with self._buffer_ready:
+            self._prune_gaps()
+
+    def _stream_end(self, ws):
+        last = self._sent_upto
         self._log('stream_end', last_sequence=last)
         ws.send(json.dumps({'type': 'stream_end', 'last_sequence': last}))
         deadline = time.monotonic() + 10
@@ -292,6 +304,12 @@ class SourceUplink:
             self.acked = max(self.acked, acked)
             while self.buffer and self.buffer[0][0] - self._sequence_base <= self.acked:
                 self.buffer.popleft()
+            self._prune_gaps()
+
+    def _prune_gaps(self):
+        cutoff = min(self._gap_sent_through, self.acked + self._sequence_base)
+        while self._gaps and self._gaps[0] <= cutoff:
+            self._gaps.popleft()
 
     def _raise_for_code(self, code, detail):
         if code == 'stale_sequence':

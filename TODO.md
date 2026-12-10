@@ -1,5 +1,7 @@
 # 待办
 
+- [x] **T41 · 按采集帧边界发送 Recorder `gap`**：积压时先发边界前的 PCM 再发 `gap`，续传未确认 PCM 时保留对应边界，收尾时最后发 `stream_end`。新增两项线上顺序回归；recorder 62 项、GUI 采集 9 项单测及 recorder ruff/pyright 通过。
+
 - [x] **T38 · 修复音频续传并补齐 Windows mic 诊断**：见 [实现与验证](docs/plans/2026-12-10-windows-mic-recovery.md)。
 - [ ] **T39 · Windows 真机验证 mic 采集稳定性**：用 T38 的诊断日志复测工具栏隐藏、窗口布局与设备切换，确认现场关流原因与优化效果。
 

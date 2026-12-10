@@ -34,6 +34,8 @@ class FakeIngest:
         self.drop_after: dict[str, int] = {}       # source -> close after N frames
         self.stale_for: set[str] = set()            # reply stale_sequence once
         self.starts = []
+        self.wire = []
+        self.drop_on_gap_before_ack = False
         self.loop = asyncio.new_event_loop()
         self.started = threading.Event()
         self.done = asyncio.Event()
@@ -75,6 +77,8 @@ class FakeIngest:
             if not start['resume']:
                 self.acked[source] = 0
             acked = self.acked.get(source, 0)
+            messages = []
+            self.wire.append(messages)
             await ws.send(json.dumps({'type': 'started', 'stream_id': f'x-{source}',
                                       'acked_sequence': acked}))
             count = 0
@@ -82,6 +86,9 @@ class FakeIngest:
                 async for raw in ws:
                     if isinstance(raw, bytes):
                         (seq,) = struct.unpack('<I', raw[:4])
+                        messages.append(seq)
+                        if self.drop_on_gap_before_ack and not start['resume']:
+                            continue
                         if seq > acked:
                             acked = seq
                             self.acked[source] = acked
@@ -95,8 +102,13 @@ class FakeIngest:
                     else:
                         message = json.loads(raw)
                         if message.get('type') == 'gap':
+                            messages.append('gap')
                             self.gaps[source] += 1
+                            if self.drop_on_gap_before_ack and not start['resume']:
+                                await ws.close()
+                                return
                         elif message.get('type') == 'stream_end':
+                            messages.append('stream_end')
                             self.stream_ends[source] = message['last_sequence']
                             await ws.send(json.dumps({'type': 'stopped',
                                                       'acked_sequence': acked}))
@@ -134,12 +146,13 @@ class UplinkBase(unittest.TestCase):
         self.server = FakeIngest().start()
         self.addCleanup(self.server.stop)
 
-    def make_uplink(self, source='loopback', **overrides):
+    def make_uplink(self, source='loopback', *, start=True, **overrides):
         params = dict(session_id='s-test1', event='cal_x/evt_y', url=self.server.url,
                       token='st-goodtoken0123456789')
         params.update(overrides)
         uplink = SourceUplink(source, **params)
-        uplink.start()
+        if start:
+            uplink.start()
         self.addCleanup(uplink.join)
         self.addCleanup(uplink.stop_interrupt)
         return uplink
@@ -157,6 +170,10 @@ class UplinkBase(unittest.TestCase):
         return AudioFrame('loopback', seq, 0, 16000, 1,
                           array.array('f', [0.1] * count).tobytes(),
                           time.monotonic())
+
+    def gap(self):
+        from recorder.audio.frames import SourceEvent
+        return SourceEvent('loopback', 'gap_begin', time.monotonic())
 
 
 class HappyPathTests(UplinkBase):
@@ -188,11 +205,23 @@ class HappyPathTests(UplinkBase):
         self.wait_for(lambda: uplink.stopped.is_set())
 
     def test_gap_event_forwarded(self):
-        from recorder.audio.frames import SourceEvent
         uplink = self.make_uplink()
-        uplink.offer(SourceEvent('loopback', 'gap_begin', time.monotonic()))
+        uplink.offer(self.gap())
         uplink.offer(self.frame(1))
         self.assertTrue(self.wait_for(lambda: self.server.gaps.get('loopback', 0) >= 1))
+
+    def test_gap_follows_all_earlier_pcm_in_backlog_and_on_clean_stop(self):
+        uplink = self.make_uplink(start=False)
+        before = list(range(1, 81))  # more than one send batch
+        for seq in before:
+            uplink.offer(self.frame(seq))
+        uplink.offer(self.gap())
+        uplink.offer(self.frame(81))
+        uplink.offer(self.gap())  # no PCM follows this boundary
+        uplink.start()
+        uplink.stop_clean()
+        self.assertEqual(self.server.wire, [before + ['gap', 81, 'gap', 'stream_end']])
+        self.assertEqual(uplink.acked, 81)
 
     def test_ctrl_c_leaves_no_stream_end(self):
         uplink = self.make_uplink()
@@ -205,6 +234,18 @@ class HappyPathTests(UplinkBase):
 
 
 class ReconnectTests(UplinkBase):
+    def test_gap_is_replayed_after_unacked_pcm_on_resume(self):
+        self.server.drop_on_gap_before_ack = True
+        uplink = self.make_uplink(start=False)
+        uplink.offer(self.frame(1))
+        uplink.offer(self.frame(2))
+        uplink.offer(self.gap())
+        uplink.offer(self.frame(3))
+        uplink.start()
+        self.assertTrue(self.wait_for(lambda: uplink.acked == 3))
+        self.assertEqual(self.server.wire, [[1, 2, 'gap'], [1, 2, 'gap', 3]])
+        self.assertTrue(self.server.starts[1]['resume'])
+
     def test_connected_only_after_handshake_and_clears_on_stop(self):
         uplink = self.make_uplink()
         uplink.offer(self.frame(1))

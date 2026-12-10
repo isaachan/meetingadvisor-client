@@ -505,8 +505,9 @@ class AppSmokeTests(unittest.TestCase):
         self.assertEqual(self.window.stack.currentWidget(), page)
         self.assertEqual(page.status_label.text(), '连接中…')
         self.controller.poll_capture_stats()
-        self.assertEqual(page.status_label.text(), '已入会')
+        self.assertEqual(page.status_label.text(), '已上线')
         self.assertEqual(page.orb.color, '#38a976')
+        self.assertIn('麦克风：已开启', page.orb.toolTip())
         job.mic_state = 'muted'
         self.controller.poll_capture_stats()
         self.assertEqual(page.orb.mic_state, 'muted')
@@ -515,13 +516,13 @@ class AppSmokeTests(unittest.TestCase):
         job.mic_state = 'unknown'
         self.controller.poll_capture_stats()
         self.assertEqual(page.orb.color, '#38a976')
-        self.assertEqual(page.status_label.text(), '已入会')
+        self.assertEqual(page.status_label.text(), '已上线')
         # The mic is auxiliary: losing its uplink must not turn the orb red.
         job.mic_connected = False
         job.mic_reconnects = 1
         self.controller.poll_capture_stats()
         self.assertEqual(page.orb.color, '#38a976')
-        self.assertEqual(page.status_label.text(), '已入会')
+        self.assertEqual(page.status_label.text(), '已上线')
         self.assertIn('无法确认飞书麦克风状态 · 正在重连', page.orb.toolTip())
         job.mic_uplink_stopped = True
         self.controller.poll_capture_stats()
@@ -552,19 +553,19 @@ class AppSmokeTests(unittest.TestCase):
         job.in_meeting = False
         self.controller.poll_capture_stats()
         self.assertEqual(page.orb.color, '#d8645e')
-        self.assertEqual(page.status_label.text(), '等待入会')
+        self.assertEqual(page.status_label.text(), '等待开会')
         self.assertFalse(page.connected)
         # Entering a Feishu meeting flips the orb green.
         job.in_meeting = True
         self.controller.poll_capture_stats()
         self.assertEqual(page.orb.color, '#38a976')
-        self.assertEqual(page.status_label.text(), '已入会')
+        self.assertEqual(page.status_label.text(), '已上线')
         self.assertTrue(page.connected)
         # Losing the meeting window reddens it again even while still uploading.
         job.in_meeting = False
         self.controller.poll_capture_stats()
         self.assertEqual(page.orb.color, '#d8645e')
-        self.assertEqual(page.status_label.text(), '等待入会')
+        self.assertEqual(page.status_label.text(), '等待开会')
         job.finish()
 
     def test_green_falls_back_when_meeting_signal_missing(self):
@@ -578,7 +579,7 @@ class AppSmokeTests(unittest.TestCase):
                            'sources': {'loopback': {'connected': True},
                                        'mic': {'capture': {'state': 'open'}}}})
         self.assertEqual(page.orb.color, '#38a976')
-        self.assertEqual(page.status_label.text(), '已入会')
+        self.assertEqual(page.status_label.text(), '已上线')
 
     def test_offline_poll_failure_does_not_redden_working_capture(self):
         self.login_with_stored_token()
@@ -593,7 +594,7 @@ class AppSmokeTests(unittest.TestCase):
         self.assertTrue(self.controller.offline)
         self.assertIs(self.controller.job, job)  # still uploading
         self.assertEqual(page.orb.color, '#38a976')
-        self.assertEqual(page.status_label.text(), '已入会')
+        self.assertEqual(page.status_label.text(), '已上线')
         self.client.sessions_error = None
         self.controller.do_poll_sessions()
         self.assertFalse(self.controller.offline)
@@ -610,7 +611,7 @@ class AppSmokeTests(unittest.TestCase):
         self.controller.poll_capture_stats()
         self.assertEqual(page.error, '')
         self.assertEqual(page.orb.color, '#38a976')
-        self.assertEqual(page.status_label.text(), '已入会')
+        self.assertEqual(page.status_label.text(), '已上线')
         job.finish()
 
     def test_auto_connection_attempts_once(self):

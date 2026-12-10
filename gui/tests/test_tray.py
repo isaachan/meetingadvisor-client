@@ -56,7 +56,7 @@ class TrayTests(unittest.TestCase):
     def test_menu_reflects_connection_state(self):
         icon = tray.TrayIcon()
         self.addCleanup(icon.tray.hide)
-        icon.set_state(color='#38a976', label='已入会', title='周会',
+        icon.set_state(color='#38a976', label='已上线', title='周会',
                        capturing=True, can_connect=False)
         self.assertTrue(icon.disconnect_action.isVisible())
         self.assertTrue(icon.disconnect_action.isEnabled())

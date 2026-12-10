@@ -1,5 +1,7 @@
 # 待办
 
+- [x] **T43 · GUI 状态文案去掉「入会」「采集」**：状态标签改为「等待开会 / 已上线」，悬停麦克风提示改为「已开启」，错误提示改为「请回飞书重新上线」，同步测试断言；GUI 195 项单测、ruff、pyright 通过。
+
 - [x] **T42 · 客户端下载页改指向官网**（2026-12-10 完成）：强制升级「打开下载页」的兜底地址由 GitHub Releases 改为 `http://meetingadvisor.nioint.com/#download`，README 同步。
 
 - [x] **T40 · mic 断线续传跨仓回归**：真实 Recorder 和 Advisor 复现 mic 单源被服务端切断；验证 `resume=true`、未确认帧回放、loopback 不重连且 ACK 继续推进；沿用 T38 修复。跨仓 e2e 2 项、Recorder 62 项通过，Ruff/Pyright 通过。

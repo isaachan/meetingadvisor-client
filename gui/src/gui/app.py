@@ -987,7 +987,7 @@ class MainWindow(QMainWindow):
             self._stats_timer.stop()
         self.dashboard_page.stop_run()
         code = result.get('exit_code') if isinstance(result, dict) else None
-        notes = {0: '', 2: '会话已失效，请回飞书重新入会',
+        notes = {0: '', 2: '会话已失效，请回飞书重新上线',
                  3: '连接失败，请稍后重试', 130: '连接已中断'}
         note = notes.get(code if isinstance(code, int) else -1, '连接已断开')
         if isinstance(result, dict) and result.get('error'):

@@ -279,7 +279,7 @@ class DashboardPage(QWidget):
         # The loopback uplink is the meeting audio and decides whether we are
         # uploading. But on Windows it attaches to the always-running Feishu
         # process and uploads silence when no meeting is active, so connectivity
-        # alone must not paint "已入会". Gate the green state on the mute
+        # alone must not paint "已上线". Gate the green state on the mute
         # detector's independent "in meeting" signal (a Feishu meeting window).
         # Mic open/mute/uplink fluctuations do not affect it, preserving T10.
         loopback = sources.get('loopback') or {}
@@ -313,11 +313,11 @@ class DashboardPage(QWidget):
             elif self.capturing and device_failed:
                 label = '设备不可用'
             elif self.capturing and self.loopback_up and self.in_meeting is False:
-                label = '等待入会'
+                label = '等待开会'
             elif self.capturing and not self.connected:
                 label = '连接中…'
             if self.connected and not device_failed:
-                color, label = '#38a976', '已入会'
+                color, label = '#38a976', '已上线'
         # While capture is healthy the uplinks are the source of truth: a
         # transient advisor poll failure or a stale hint must not paint the
         # orb red ("service unreachable") during a working meeting.
@@ -333,7 +333,7 @@ class DashboardPage(QWidget):
         self.status_label.setText(label)
         tooltip = label
         if session and self.capturing:
-            mic_hint = {'open': '正在采集', 'muted': '已静音', 'no_device': '未找到麦克风',
+            mic_hint = {'open': '已开启', 'muted': '已静音', 'no_device': '未找到麦克风',
                         'error': '设备不可用'}.get(self.mic_state, '无法确认飞书麦克风状态')
             tooltip += f'\n麦克风：{mic_hint}'
             if self.mic_uplink_hint:

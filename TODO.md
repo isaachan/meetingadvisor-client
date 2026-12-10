@@ -1,5 +1,7 @@
 # 待办
 
+- [x] **T44 · 修复 Windows 自动更新后启动崩溃（gui 版本元数据缺失）**（2026-12-10 完成）：见 [根因与实现](docs/plans/2026-12-10-windows-update-version-crash.md)。`gui/__init__._read_version` 在冻结包中只依赖 `importlib.metadata`，取不到 `gui-*.dist-info` 时抛 `PackageNotFoundError` 打断启动（并伴随 onefile 临时目录清理提示）。改为 pyproject → metadata → `_MEIPASS` 直扫 dist-info → 构建期烘焙 `gui._build_version` → `0.0.0` 的多级回退；两个构建脚本在 PyInstaller 前生成版本模块。新增 8 项回归；GUI 203 项单测、ruff、pyright 通过；Windows 真机待下一版产物复测。
+
 - [x] **T43 · GUI 状态文案去掉「入会」「采集」**：状态标签改为「等待开会 / 已上线」，悬停麦克风提示改为「已开启」，错误提示改为「请回飞书重新上线」，同步测试断言；GUI 195 项单测、ruff、pyright 通过。
 
 - [x] **T42 · 客户端下载页改指向官网**（2026-12-10 完成）：强制升级「打开下载页」的兜底地址由 GitHub Releases 改为 `http://meetingadvisor.nioint.com/#download`，README 同步。

@@ -15,6 +15,13 @@ if ($LASTEXITCODE -ne 0) { throw "pip upgrade failed" }
 & $pythonExe -m pip install -e "$root\recorder[windows]" -e "$gui[ui]" pyinstaller
 if ($LASTEXITCODE -ne 0) { throw "Dependency installation failed" }
 
+# Freeze the version into the bundle as code so startup never depends on the
+# extracted gui-*.dist-info being discoverable at runtime.
+$version = & $pythonExe -c "import sys,tomllib; print(tomllib.load(open(sys.argv[1],'rb'))['project']['version'])" "$gui\pyproject.toml"
+if ($LASTEXITCODE -ne 0 -or -not $version) { throw "Cannot read gui version" }
+$version = "$version".Trim()
+Set-Content -Path "$gui\src\gui\_build_version.py" -Value "VERSION = '$version'" -Encoding ascii
+
 & $pythonExe -m PyInstaller --noconfirm --clean --onefile --windowed `
     --name MeetingAdvisor `
     --distpath "$gui\dist\windows\MeetingAdvisor" --workpath "$gui\build" `
@@ -23,6 +30,7 @@ if ($LASTEXITCODE -ne 0) { throw "Dependency installation failed" }
     --collect-all uiautomation --collect-all keyring `
     --collect-data certifi `
     --copy-metadata gui `
+    --hidden-import gui._build_version `
     --hidden-import recorder.audio.windows_loopback `
     --hidden-import recorder.audio.windows_mic `
     --hidden-import recorder.audio.windows_mute `

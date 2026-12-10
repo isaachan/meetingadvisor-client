@@ -8,6 +8,7 @@ dist/
 *.egg-info/
 .ruff_cache/
 .pytest_cache/
+gui/src/gui/_build_version.py
 .coverage
 coverage.xml
 htmlcov/

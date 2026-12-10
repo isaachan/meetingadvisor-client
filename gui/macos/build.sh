@@ -25,6 +25,11 @@ fi
 "$venv/bin/python" -m pip install --upgrade pip
 "$venv/bin/python" -m pip install -e "$root/recorder" -e "$gui[ui]" pyinstaller
 
+# Freeze the version into the bundle as code so startup never depends on the
+# extracted gui-*.dist-info being discoverable at runtime.
+version=$("$venv/bin/python" -c 'import sys,tomllib; print(tomllib.load(open(sys.argv[1],"rb"))["project"]["version"])' "$gui/pyproject.toml")
+printf 'VERSION = "%s"\n' "$version" >"$gui/src/gui/_build_version.py"
+
 # Precompile the Swift helpers into the bundle: target Macs may lack swiftc,
 # and the packaged launcher points recorder at them via env overrides.
 helpers=$gui/build/helpers
@@ -56,6 +61,7 @@ iconutil -c icns "$iconset" -o "$gui/build/MeetingAdvisor.icns"
     --collect-all sounddevice --collect-all keyring \
     --collect-data certifi \
     --copy-metadata gui \
+    --hidden-import gui._build_version \
     --hidden-import recorder.audio.sck_capture \
     --hidden-import recorder.audio.macos_mic \
     --hidden-import recorder.audio.macos_mute \

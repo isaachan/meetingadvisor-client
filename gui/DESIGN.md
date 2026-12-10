@@ -184,7 +184,7 @@ boot → 无 device_token：链接登录 → 单会话主页
   - macOS：同一 `QSystemTrayIcon` 呈现为菜单栏图标；`setQuitOnLastWindowClosed(False)`；最小化/恢复由 Dock 原生处理。对关闭后主动隐藏的窗口，监听 `applicationStateChanged` 恢复，不处理原生最小化。
   - 主窗口隐藏后点击 Dock（包括应用仍处于激活状态时）或菜单「打开会参谋」恢复；原生最小化仍交给 Dock，不撤销窗口状态。
   - 其他平台：generic 用 `QSystemTrayIcon` 兜底，仅关闭后隐藏到托盘；最小化保持原生到任务栏，激活事件不自动恢复隐藏窗口。
-- **图标资源**：现无图标，需新增三态图标（建议 `QPainter` 运行时绘制圆点+会话图形，避免多套位图）；Windows exe 的窗口/托盘图标另置静态 `.ico`。
+- **图标资源**：现无图标，需新增三态图标（建议 `QPainter` 运行时绘制圆点+会话图形，避免多套位图）；Windows exe 图标由 `gui/windows/make_ico.py` 在打包时从共享 `assets/icon.png` 生成多分辨率 `.ico`（16–256），与 macOS 的 `.icns` 同源（T46）。
 - **待定项**：macOS 是否隐藏程序坞图标（`LSUIElement`）。建议 v1.1 **保留** Dock 图标（可 Cmd-Tab 找到，减少“程序消失”误解），菜单栏为主入口。
 
 ### 6.6 版本检查与升级（2026-12-04 增补，v1.2）

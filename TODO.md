@@ -1,5 +1,7 @@
 # 待办
 
+- [x] **T46 · Windows exe 图标改为与 macOS 一致的品牌图标**（2026-12-10 完成）：此前 `gui/windows/build.ps1` 未传 `--icon`，PyInstaller 嵌入默认 Python 图标（蛇+磁盘）；托盘走运行时 `assets/icon.png` 所以正常。新增 `gui/windows/make_ico.py` 从共享 `assets/icon.png` 生成 16–256 多分辨率 `.ico`，build.ps1 打包前生成并传入 `--icon`；新增 1 项 ICO 目录解析回归。GUI 204 项单测、ruff、pyright 通过；Windows 产物待下一版真机验收。
+
 - [ ] **T45 · 单实例运行与新旧版本并存保护**：见 [实施计划](docs/plans/2026-12-10-single-instance-guard.md)。当前无任何进程级互斥，同一用户在新版本未退出旧版本时启动会同时跑两个实例：重复采集/上传同一会话、争用 `recorder/audio/<session>` 与本地产物、并发覆盖 `config.json`/凭据/开机自启、共享 `updates` 与 macOS `.bak` 竞态替换 `.app`、共用 `gui.log` 跨零点 rollover 冲突。计划按用户加 `QLocalServer` 单实例锁 + 版本握手（同版本唤起已有窗口；跨版本提示退出旧版后再启动），对存量无锁旧版本做过渡期进程扫描提示，并将配置写入改为文件锁下读改写。细节与待讨论项见计划文档。
 
 - [x] **T44 · 修复 Windows 自动更新后启动崩溃（gui 版本元数据缺失）**（2026-12-10 完成）：见 [根因与实现](docs/plans/2026-12-10-windows-update-version-crash.md)。`gui/__init__._read_version` 在冻结包中只依赖 `importlib.metadata`，取不到 `gui-*.dist-info` 时抛 `PackageNotFoundError` 打断启动（并伴随 onefile 临时目录清理提示）。改为 pyproject → metadata → `_MEIPASS` 直扫 dist-info → 构建期烘焙 `gui._build_version` → `0.0.0` 的多级回退；两个构建脚本在 PyInstaller 前生成版本模块。新增 8 项回归；GUI 203 项单测、ruff、pyright 通过；Windows 真机待下一版产物复测。

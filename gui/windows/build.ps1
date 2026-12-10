@@ -22,9 +22,15 @@ if ($LASTEXITCODE -ne 0 -or -not $version) { throw "Cannot read gui version" }
 $version = "$version".Trim()
 Set-Content -Path "$gui\src\gui\_build_version.py" -Value "VERSION = '$version'" -Encoding ascii
 
+# Embed the shared logo instead of PyInstaller's default Python icon. Derive a
+# multi-resolution .ico from assets/icon.png, matching the macOS build.
+& $pythonExe "$gui\windows\make_ico.py" "$root\assets\icon.png" "$gui\build\MeetingAdvisor.ico"
+if ($LASTEXITCODE -ne 0) { throw "Icon generation failed" }
+
 & $pythonExe -m PyInstaller --noconfirm --clean --onefile --windowed `
     --name MeetingAdvisor `
-    --distpath "$gui\dist\windows\MeetingAdvisor" --workpath "$gui\build" `
+    --icon "$gui\build\MeetingAdvisor.ico" `
+    --distpath "$gui\dist\windows\MeetingAdvisor" --workpath "$gui\build\pyinstaller" `
     --specpath "$gui\build" `
     --collect-all process_audio_capture --collect-all soundcard `
     --collect-all uiautomation --collect-all keyring `

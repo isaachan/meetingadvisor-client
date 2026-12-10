@@ -1,5 +1,7 @@
 # 待办
 
+- [ ] **T45 · 单实例运行与新旧版本并存保护**：见 [实施计划](docs/plans/2026-12-10-single-instance-guard.md)。当前无任何进程级互斥，同一用户在新版本未退出旧版本时启动会同时跑两个实例：重复采集/上传同一会话、争用 `recorder/audio/<session>` 与本地产物、并发覆盖 `config.json`/凭据/开机自启、共享 `updates` 与 macOS `.bak` 竞态替换 `.app`、共用 `gui.log` 跨零点 rollover 冲突。计划按用户加 `QLocalServer` 单实例锁 + 版本握手（同版本唤起已有窗口；跨版本提示退出旧版后再启动），对存量无锁旧版本做过渡期进程扫描提示，并将配置写入改为文件锁下读改写。细节与待讨论项见计划文档。
+
 - [x] **T44 · 修复 Windows 自动更新后启动崩溃（gui 版本元数据缺失）**（2026-12-10 完成）：见 [根因与实现](docs/plans/2026-12-10-windows-update-version-crash.md)。`gui/__init__._read_version` 在冻结包中只依赖 `importlib.metadata`，取不到 `gui-*.dist-info` 时抛 `PackageNotFoundError` 打断启动（并伴随 onefile 临时目录清理提示）。改为 pyproject → metadata → `_MEIPASS` 直扫 dist-info → 构建期烘焙 `gui._build_version` → `0.0.0` 的多级回退；两个构建脚本在 PyInstaller 前生成版本模块。新增 8 项回归；GUI 203 项单测、ruff、pyright 通过；Windows 真机待下一版产物复测。
 
 - [x] **T43 · GUI 状态文案去掉「入会」「采集」**：状态标签改为「等待开会 / 已上线」，悬停麦克风提示改为「已开启」，错误提示改为「请回飞书重新上线」，同步测试断言；GUI 195 项单测、ruff、pyright 通过。

@@ -1,5 +1,7 @@
 # 待办
 
+- [x] **T40 · mic 断线续传跨仓回归**：真实 Recorder 和 Advisor 复现 mic 单源被服务端切断；验证 `resume=true`、未确认帧回放、loopback 不重连且 ACK 继续推进；沿用 T38 修复。跨仓 e2e 2 项、Recorder 62 项通过，Ruff/Pyright 通过。
+
 - [x] **T41 · 按采集帧边界发送 Recorder `gap`**：积压时先发边界前的 PCM 再发 `gap`，续传未确认 PCM 时保留对应边界，收尾时最后发 `stream_end`。新增两项线上顺序回归；recorder 62 项、GUI 采集 9 项单测及 recorder ruff/pyright 通过。
 
 - [x] **T38 · 修复音频续传并补齐 Windows mic 诊断**：见 [实现与验证](docs/plans/2026-12-10-windows-mic-recovery.md)。

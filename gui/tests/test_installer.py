@@ -4,7 +4,6 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 
 from gui.platforms.base import InstallError, ManualUpdateRequired
 from gui.platforms.generic import GenericInstaller
@@ -130,17 +129,13 @@ class MacInstallerTests(unittest.TestCase):
         self.archive.write_bytes(b'zip')
         self.spawned = []
 
-    def make(self, *, runner=None, spawner=None, executable=None, frozen=True,
+    def make(self, *, spawner=None, executable=None, frozen=True,
              log_root=None):
-        def default_runner(*args, **kwargs):
-            return SimpleNamespace(returncode=1, stdout='', stderr='')
-
         def default_spawner(helper, log_path):
             self.spawned.append((helper, log_path))
 
         return MacInstaller(
             executable=executable or self.exe,
-            runner=runner or default_runner,
             spawner=spawner or default_spawner,
             log_root_fn=log_root or (lambda: self.root / 'logs'),
             frozen=frozen, tmp_dir=self.root)
@@ -153,6 +148,7 @@ class MacInstallerTests(unittest.TestCase):
         self.assertIn(str(self.app), script)
         self.assertIn(str(self.archive), script)
         self.assertIn(f'{self.app}.bak', script)
+        self.assertIn('xattr -dr com.apple.quarantine', script)
         subprocess.run(['sh', '-n', str(helper)], check=True)
 
     def test_commit_spawns_helper_with_log(self):
@@ -175,12 +171,11 @@ class MacInstallerTests(unittest.TestCase):
         with self.assertRaises(ManualUpdateRequired):
             installer.prepare(self.archive)
 
-    def test_quarantined_app_is_manual(self):
-        def runner(*args, **kwargs):
-            return SimpleNamespace(returncode=0, stdout='0081', stderr='')
-        installer = self.make(runner=runner)
-        with self.assertRaises(ManualUpdateRequired):
-            installer.prepare(self.archive)
+    def test_quarantined_app_still_prepares(self):
+        # The old bundle's quarantine attribute must not block self-update.
+        installer = self.make()
+        helper = installer.prepare(self.archive)
+        self.assertTrue(helper.is_file())
 
     def test_commit_without_prepare(self):
         with self.assertRaises(ManualUpdateRequired):

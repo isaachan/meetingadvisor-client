@@ -1,5 +1,7 @@
 # 待办
 
+- [x] **T47 · 修复 macOS 因旧包 quarantine 属性导致自动更新永远失败**（2026-12-10 完成）：见 [根因与实现](docs/plans/2026-12-10-macos-quarantine-update.md)。`MacInstaller._locate_app()` 曾因旧 `.app` 带 `com.apple.quarantine`（浏览器下载残留）直接抛 `ManualUpdateRequired`，导致下载校验通过却永远装不上。删除该判断与 `_has_quarantine`/`runner`；`HELPER` 在 `ditto` 解包后自动 `xattr -dr com.apple.quarantine` 兜底新包。按用户要求不改失败文案、不留手动退路、不处理存量客户端。GUI 204 项单测、ruff、pyright 通过；真机待下一版验收。
+
 - [x] **T46 · Windows exe 图标改为与 macOS 一致的品牌图标**（2026-12-10 完成）：此前 `gui/windows/build.ps1` 未传 `--icon`，PyInstaller 嵌入默认 Python 图标（蛇+磁盘）；托盘走运行时 `assets/icon.png` 所以正常。新增 `gui/windows/make_ico.py` 从共享 `assets/icon.png` 生成 16–256 多分辨率 `.ico`，build.ps1 打包前生成并传入 `--icon`；新增 1 项 ICO 目录解析回归。GUI 204 项单测、ruff、pyright 通过；Windows 产物待下一版真机验收。
 
 - [ ] **T45 · 单实例运行与新旧版本并存保护**：见 [实施计划](docs/plans/2026-12-10-single-instance-guard.md)。当前无任何进程级互斥，同一用户在新版本未退出旧版本时启动会同时跑两个实例：重复采集/上传同一会话、争用 `recorder/audio/<session>` 与本地产物、并发覆盖 `config.json`/凭据/开机自启、共享 `updates` 与 macOS `.bak` 竞态替换 `.app`、共用 `gui.log` 跨零点 rollover 冲突。计划按用户加 `QLocalServer` 单实例锁 + 版本握手（同版本唤起已有窗口；跨版本提示退出旧版后再启动），对存量无锁旧版本做过渡期进程扫描提示，并将配置写入改为文件锁下读改写。细节与待讨论项见计划文档。

@@ -75,6 +75,7 @@ if ! ditto -x -k "$archive" "$(dirname "$app")"; then
     mv "$backup" "$app"
     exit 1
 fi
+xattr -dr com.apple.quarantine "$extracted" 2>/dev/null || true
 if [ "$extracted" != "$app" ]; then
     if ! mv "$extracted" "$app"; then
         echo "failed to rename extracted bundle" >&2
@@ -91,10 +92,9 @@ open "$app"
 class MacInstaller:
     """Handoff helper runs after this process exits and replaces the bundle."""
 
-    def __init__(self, *, executable=None, runner=None, spawner=None,
+    def __init__(self, *, executable=None, spawner=None,
                  log_root_fn=None, frozen=None, tmp_dir=None):
         self.executable = Path(executable or sys.executable)
-        self._runner = runner or subprocess.run
         self._spawner = spawner or _default_spawner
         self._log_root = log_root_fn or log_root
         self._frozen = getattr(sys, 'frozen', False) if frozen is None else frozen
@@ -111,18 +111,7 @@ class MacInstaller:
             raise ManualUpdateRequired('应用正在 App Translocation 中运行，请移动到「应用程序」后再试')
         if not os.access(app.parent, os.W_OK):
             raise ManualUpdateRequired('安装目录不可写，请手动替换应用')
-        if self._has_quarantine(app):
-            raise ManualUpdateRequired('应用带有 quarantine 属性，请手动替换应用')
         return app
-
-    def _has_quarantine(self, app):
-        try:
-            result = self._runner(
-                ['xattr', '-p', 'com.apple.quarantine', str(app)],
-                capture_output=True, text=True)
-        except OSError:
-            return False
-        return getattr(result, 'returncode', 1) == 0
 
     def prepare(self, archive):
         app = self._locate_app()

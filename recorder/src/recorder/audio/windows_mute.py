@@ -59,16 +59,18 @@ def _self_name():
     return ''
 
 
-def _walk(control, depth=0):
+def _walk(control, depth=0, *, errors=None):
     if depth > 12:
         return
     try:
         children = control.GetChildren()
-    except Exception:
+    except Exception as exc:
+        if errors is not None and not errors:
+            errors.append(str(exc))
         return
     for child in children:
         yield child
-        yield from _walk(child, depth + 1)
+        yield from _walk(child, depth + 1, errors=errors)
 
 
 def _normal(name):
@@ -97,10 +99,15 @@ def detect_raw(auto, self_name):
     if not windows:
         return None, 'none', '未找到飞书会议窗口', False
 
-    # Snapshot descendants once per poll; UIA calls can fail as windows change.
-    trees = [(win, list(_walk(win))) for win in windows]
-    for win, children in trees:
-        for child in children:
+    # Check the preferred control during traversal rather than waiting for
+    # the entire tree. Retain descendants only for the fallback searches.
+    trees = []
+    errors = []
+    for win in windows:
+        children = []
+        trees.append((win, children))
+        for child in _walk(win, errors=errors):
+            children.append(child)
             try:
                 if child.ClassName == 'MiniDialogMicrophoneButton':
                     state = button_state(child.Name)
@@ -121,7 +128,7 @@ def detect_raw(auto, self_name):
                     rect = row.BoundingRectangle
                     if rect.width() <= 0 or rect.height() <= 0:
                         continue
-                    states = [button_state(c.Name) for c in _walk(row)]
+                    states = [button_state(c.Name) for c in _walk(row, errors=errors)]
                     if True in states:
                         return True, 'participant_row', row.Name, True
                     if False in states:
@@ -148,7 +155,10 @@ def detect_raw(auto, self_name):
                     return state, 'small_window', child.Name, True
         except Exception:
             continue
-    return None, 'unknown', '未找到可用的麦克风状态控件', True
+    detail = '未找到可用的麦克风状态控件'
+    if errors:
+        detail += f'（UIA 遍历错误：{errors[0]}）'
+    return None, 'unknown', detail, True
 
 
 class FeishuMuteDetector:
@@ -166,13 +176,14 @@ class FeishuMuteDetector:
         self._pending = None
         self._count = 0
 
-    def apply(self, muted, source, detail, in_meeting):
+    def apply(self, muted, source, detail, in_meeting, *, scan_ms=None):
         now = self.clock()
         with self._lock:
             if muted is None:
                 self._pending, self._count = None, 0
                 self._state = dict(muted=None, known=False, source=source,
-                                   detail=detail, in_meeting=in_meeting, updated_at=now)
+                                   detail=detail, in_meeting=in_meeting, updated_at=now,
+                                   scan_ms=scan_ms)
                 return
             # Confirm on the mute value alone: the UI source may move between
             # the floating toolbar and the participant view while the value is
@@ -184,15 +195,18 @@ class FeishuMuteDetector:
             # A new raw signal immediately closes the gate until confirmed.
             if self._count < 2:
                 self._state = dict(muted=None, known=False, source=source,
-                                   detail='等待状态确认', in_meeting=in_meeting, updated_at=now)
+                                   detail='等待状态确认', in_meeting=in_meeting, updated_at=now,
+                                   scan_ms=scan_ms)
             else:
                 self._state = dict(muted=muted, known=True, source=source,
-                                   detail=detail, in_meeting=in_meeting, updated_at=now)
+                                   detail=detail, in_meeting=in_meeting, updated_at=now,
+                                   scan_ms=scan_ms)
 
     def get_state(self):
         with self._lock:
             state = dict(self._state)
-        if self.clock() - state['updated_at'] > self.stale_after:
+        state['age_ms'] = (self.clock() - state['updated_at']) * 1000
+        if state['age_ms'] > self.stale_after * 1000:
             state.update(muted=None, known=False, source='stale', detail='检测状态已过期')
         return state
 
@@ -213,11 +227,14 @@ class FeishuMuteDetector:
         try:
             import uiautomation as auto
             with auto.UIAutomationInitializerInThread():
+                self_name = _self_name()
                 while not self._stop.is_set():
+                    started = self.clock()
                     try:
-                        self.apply(*detect_raw(auto, _self_name()))
+                        result = detect_raw(auto, self_name)
                     except Exception as exc:
-                        self.apply(None, 'error', str(exc), False)
+                        result = (None, 'error', str(exc), False)
+                    self.apply(*result, scan_ms=(self.clock() - started) * 1000)
                     self._stop.wait(self.interval)
         except Exception as exc:
             self.apply(None, 'error', str(exc), False)

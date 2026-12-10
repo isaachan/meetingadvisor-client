@@ -194,6 +194,7 @@ class DashboardPage(QWidget):
         self.offline = False
         self.error = ''
         self.mic_state = 'unknown'
+        self.mic_uplink_hint = ''
         self.setStyleSheet(BASE_STYLE)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(4, 4, 4, 4)
@@ -246,6 +247,7 @@ class DashboardPage(QWidget):
         self.loopback_up = False
         self.in_meeting = None
         self.mic_state = 'unknown'
+        self.mic_uplink_hint = ''
         self.error = ''
         self._render()
 
@@ -255,14 +257,24 @@ class DashboardPage(QWidget):
         self.loopback_up = False
         self.in_meeting = None
         self.mic_state = 'unknown'
+        self.mic_uplink_hint = ''
         self._render()
 
     def update_stats(self, stats):
         if self.session is None or stats.get('session_id') != self.session['session_id']:
             return
         sources = stats.get('sources') or {}
-        mic_capture = (sources.get('mic') or {}).get('capture') or {}
+        mic = sources.get('mic') or {}
+        mic_capture = mic.get('capture') or {}
         self.mic_state = str(mic_capture.get('state') or 'unknown')
+        self.mic_uplink_hint = ''
+        if mic and not mic.get('connected'):
+            if mic.get('stopped') or mic.get('exit_code'):
+                self.mic_uplink_hint = '上传已中断'
+            elif mic.get('reconnects'):
+                self.mic_uplink_hint = '正在重连'
+            else:
+                self.mic_uplink_hint = '正在连接'
         self.in_meeting = mic_capture.get('in_meeting')
         # The loopback uplink is the meeting audio and decides whether we are
         # uploading. But on Windows it attaches to the always-running Feishu
@@ -319,7 +331,14 @@ class DashboardPage(QWidget):
         self.orb.set_state(color, show_mic=bool(session and self.capturing),
                            mic_state=self.mic_state)
         self.status_label.setText(label)
-        self.orb.setToolTip(label)
+        tooltip = label
+        if session and self.capturing:
+            mic_hint = {'open': '正在采集', 'muted': '已静音', 'no_device': '未找到麦克风',
+                        'error': '设备不可用'}.get(self.mic_state, '无法确认飞书麦克风状态')
+            tooltip += f'\n麦克风：{mic_hint}'
+            if self.mic_uplink_hint:
+                tooltip += f' · {self.mic_uplink_hint}'
+        self.orb.setToolTip(tooltip)
         can_connect = bool(session and session.get('phase') == 'running' and
                            session.get('recorder_command_args'))
         self.connect_button.setText('断开' if self.capturing else '连接')

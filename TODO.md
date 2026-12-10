@@ -1,5 +1,8 @@
 # 待办
 
+- [x] **T38 · 修复音频续传并补齐 Windows mic 诊断**：见 [实现与验证](docs/plans/2026-12-10-windows-mic-recovery.md)。
+- [ ] **T39 · Windows 真机验证 mic 采集稳定性**：用 T38 的诊断日志复测工具栏隐藏、窗口布局与设备切换，确认现场关流原因与优化效果。
+
 - [x] **T37 · 会议录音按 session 分目录保存，不再覆盖上一场**（2026-12-09 完成）：GUI 采集此前把 `loopback.wav`/`mic.wav` 直接写到 `recorder/audio/` 根目录，每场会议覆盖上一场；改为 `recorder/audio/<session_id>/`（与 recorder CLI 一致），并补回归确认不同 session 落到不同目录。ruff、pyright、GUI 195 项单测通过，e2e 断言同步更新。
 
 - [x] **T36 · 简化更新失败提示**（2026-12-09 完成）：检查、下载、安装准备及安装失败仅显示简短易懂的说明与下一步操作，强制更新失败也不展示底层异常；详细原因及堆栈保留在日志中。扩展既有回归验证弹窗简洁且日志保留原始错误；ruff、pyright、GUI 62 项界面与控制器单测通过。

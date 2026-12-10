@@ -33,12 +33,15 @@ class FakeIngest:
         self.paused = False
         self.drop_after: dict[str, int] = {}       # source -> close after N frames
         self.stale_for: set[str] = set()            # reply stale_sequence once
+        self.starts = []
         self.loop = asyncio.new_event_loop()
         self.started = threading.Event()
+        self.done = asyncio.Event()
+        self.thread = threading.Thread(target=self._serve, daemon=True)
         self.sessions = 0
 
     def start(self):
-        threading.Thread(target=self._serve, daemon=True).start()
+        self.thread.start()
         self.started.wait(timeout=5)
         return self
 
@@ -49,6 +52,7 @@ class FakeIngest:
             self.sessions += 1
             start = json.loads(await ws.recv())
             source = start.get('source')
+            self.starts.append(start)
             if start.get('stream_token') in self.bad_tokens:
                 await ws.send(json.dumps({'type': 'error', 'code': 'bad_token'}))
                 await ws.close()
@@ -57,13 +61,19 @@ class FakeIngest:
                 await ws.send(json.dumps({'type': 'error', 'code': 'session_paused'}))
                 await ws.close()
                 return
-            if source in self.stale_for:
+            if not start['resume'] and start['first_sequence'] != 1:
+                await ws.send(json.dumps({'type': 'error', 'code': 'bad_message',
+                                          'message': 'fresh start must begin at 1'}))
+                return
+            if start['resume'] and source in self.stale_for:
                 self.stale_for.discard(source)
                 await ws.send(json.dumps({'type': 'error', 'code': 'stale_sequence'}))
                 await ws.close()
                 return
             self.frames.setdefault(source, [])
             self.gaps.setdefault(source, 0)
+            if not start['resume']:
+                self.acked[source] = 0
             acked = self.acked.get(source, 0)
             await ws.send(json.dumps({'type': 'started', 'stream_id': f'x-{source}',
                                       'acked_sequence': acked}))
@@ -101,8 +111,7 @@ class FakeIngest:
                 self.port = server.sockets[0].getsockname()[1]
                 self.started.set()
                 try:
-                    while True:
-                        await asyncio.sleep(0.05)
+                    await self.done.wait()
                 finally:
                     server.close()
                     await server.wait_closed()
@@ -112,7 +121,8 @@ class FakeIngest:
             self.started.set()
 
     def stop(self):
-        self.loop.call_soon_threadsafe(self.loop.stop)
+        self.loop.call_soon_threadsafe(self.done.set)
+        self.thread.join(timeout=5)
 
     @property
     def url(self):
@@ -131,6 +141,7 @@ class UplinkBase(unittest.TestCase):
         uplink = SourceUplink(source, **params)
         uplink.start()
         self.addCleanup(uplink.join)
+        self.addCleanup(uplink.stop_interrupt)
         return uplink
 
     def wait_for(self, predicate, timeout=5):
@@ -196,6 +207,7 @@ class HappyPathTests(UplinkBase):
 class ReconnectTests(UplinkBase):
     def test_connected_only_after_handshake_and_clears_on_stop(self):
         uplink = self.make_uplink()
+        uplink.offer(self.frame(1))
         self.assertTrue(self.wait_for(uplink.connected.is_set))
         uplink.stop_interrupt()
         self.assertTrue(self.wait_for(lambda: not uplink.connected.is_set()))
@@ -211,6 +223,9 @@ class ReconnectTests(UplinkBase):
 
     def test_reconnect_retransmits_only_unacked(self):
         self.server.drop_after['loopback'] = 1  # drop after first frame each time
+        mic = self.make_uplink('mic')
+        mic.offer(self.frame(1))
+        self.assertTrue(self.wait_for(lambda: mic.acked == 1))
         uplink = self.make_uplink()
         for seq in (1, 2, 3, 4):
             uplink.offer(self.frame(seq))
@@ -221,6 +236,11 @@ class ReconnectTests(UplinkBase):
                         f'acked={self.server.acked} sent={uplink.sent_frames}')
         self.assertGreaterEqual(uplink.reconnects, 1)
         self.assertEqual(uplink.exit_code, 0)
+        self.assertTrue(any(s['resume'] and s['first_sequence'] > 1
+                            for s in self.server.starts if s['source'] == 'loopback'))
+        mic.offer(self.frame(2))
+        self.assertTrue(self.wait_for(lambda: mic.acked == 2))
+        self.assertEqual(mic.reconnects, 0)
 
     def test_bad_token_exits_with_code_2(self):
         self.server.bad_tokens.add('st-wrong0000000000000')
@@ -231,11 +251,28 @@ class ReconnectTests(UplinkBase):
         self.assertEqual(uplink.exit_reason.split(':')[0], 'bad_token')
 
     def test_stale_sequence_resets_epoch_and_continues(self):
+        from datetime import datetime
+
         self.server.stale_for.add('loopback')
+        self.server.drop_after['loopback'] = 1
         uplink = self.make_uplink()
-        self.wait_for(lambda: uplink.reconnects >= 1 or self.server.sessions >= 2)
-        uplink.offer(self.frame(50))
-        self.assertTrue(self.wait_for(lambda: self.server.acked.get('loopback') == 50))
+        uplink.offer(self.frame(1))
+        uplink.offer(self.frame(2))
+        self.assertTrue(self.wait_for(lambda: uplink.reconnects >= 2))
+        self.server.drop_after.clear()
+        expected_wall = time.time() - 30
+        frame = self.frame(50)
+        uplink.offer(AudioFrame(frame.source_id, frame.seq, frame.sample_offset, frame.rate,
+                               frame.channels, frame.data, frame.captured_monotonic - 30))
+        uplink.offer(self.frame(51))
+        self.assertTrue(self.wait_for(lambda: uplink.acked == 2))
+        start = self.server.starts[-1]
+        self.assertFalse(start['resume'])
+        self.assertEqual(start['first_sequence'], 1)
+        self.assertAlmostEqual(datetime.fromisoformat(start['wall_clock_at']).timestamp(),
+                               expected_wall, delta=0.5)
+        uplink.stop_clean()
+        self.assertEqual(self.server.stream_ends['loopback'], 2)
 
     def test_retries_exhausted_exits_with_code_3(self):
         uplink = self.make_uplink(url='ws://127.0.0.1:1/ingest', reconnect_limit=2)

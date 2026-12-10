@@ -13,6 +13,7 @@ from pathlib import Path
 from recorder.audio import CaptureSession
 from recorder.audio.frames import AudioFrame, SourceEvent
 from recorder.audio.sources import AudioSource
+from recorder.audio.windows_mic import WindowsMicSource
 from recorder.uplink import SourceUplink
 
 from . import platforms
@@ -69,6 +70,8 @@ class CaptureJob:
         session = CaptureSession(sources, self.out_root)
         uplinks = []
         for source in sources:
+            if isinstance(source, WindowsMicSource):
+                source.session_id = self.session_id
             uplinks.append(SourceUplink(
                 source.source_id, session_id=self.args['session'],
                 event=self.args['event'], url=self.args['url'],
@@ -192,6 +195,7 @@ class CaptureJob:
         for uplink in uplinks:
             rows[uplink.source_id] = uplink.stats() | {
                 'connected': uplink.connected.is_set(),
+                'stopped': uplink.stopped.is_set(),
                 'exit_code': uplink.exit_code, 'exit_reason': uplink.exit_reason}
             if session is not None:
                 source = session.sources.get(uplink.source_id)

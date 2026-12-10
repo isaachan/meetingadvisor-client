@@ -510,6 +510,7 @@ class AppSmokeTests(unittest.TestCase):
         job.mic_state = 'muted'
         self.controller.poll_capture_stats()
         self.assertEqual(page.orb.mic_state, 'muted')
+        self.assertIn('已静音', page.orb.toolTip())
         self.assertTrue(page.orb.show_mic)
         job.mic_state = 'unknown'
         self.controller.poll_capture_stats()
@@ -517,9 +518,16 @@ class AppSmokeTests(unittest.TestCase):
         self.assertEqual(page.status_label.text(), '已入会')
         # The mic is auxiliary: losing its uplink must not turn the orb red.
         job.mic_connected = False
+        job.mic_reconnects = 1
         self.controller.poll_capture_stats()
         self.assertEqual(page.orb.color, '#38a976')
         self.assertEqual(page.status_label.text(), '已入会')
+        self.assertIn('无法确认飞书麦克风状态 · 正在重连', page.orb.toolTip())
+        job.mic_uplink_stopped = True
+        self.controller.poll_capture_stats()
+        self.assertIn('上传已中断', page.orb.toolTip())
+        self.assertEqual(page.orb.color, '#38a976')
+        job.mic_uplink_stopped = False
         job.mic_connected = True
         job.mic_state = 'no_device'
         self.controller.poll_capture_stats()
@@ -1081,6 +1089,8 @@ class FakeJob:
         self.stop_requested = False
         self.mic_state = 'open'
         self.mic_connected = True
+        self.mic_reconnects = 0
+        self.mic_uplink_stopped = False
         self.loopback_connected = True
         self.in_meeting = True
         self._done = __import__('threading').Event()
@@ -1106,7 +1116,9 @@ class FakeJob:
     def stats(self):
         return {'state': self.state, 'session_id': self.session_id,
                 'sources': {'loopback': {'connected': self.loopback_connected and not self.finished},
-                            'mic': {'connected': self.mic_connected and not self.finished,
+                             'mic': {'connected': self.mic_connected and not self.finished,
+                                     'reconnects': self.mic_reconnects,
+                                     'stopped': self.mic_uplink_stopped,
                                     'capture': {'state': self.mic_state,
                                                 'in_meeting': self.in_meeting}}}}
 

@@ -1,6 +1,6 @@
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from recorder.audio.windows_mute import FeishuMuteDetector, button_state, detect_raw
 
@@ -48,13 +48,14 @@ class WindowsMuteTests(unittest.TestCase):
     def test_detector_uses_feishu_toolbar_action(self):
         rect = SimpleNamespace(width=lambda: 600, height=lambda: 400)
         button = SimpleNamespace(ClassName='MiniDialogMicrophoneButton',
-                                 Name='打开麦克风', GetChildren=lambda: [])
+                                 Name='打开麦克风', GetChildren=Mock())
         window = SimpleNamespace(Name='飞书会议', BoundingRectangle=rect, ProcessId=123,
                                  GetChildren=lambda: [button])
         auto = SimpleNamespace(GetRootControl=lambda: SimpleNamespace(GetChildren=lambda: [window]))
         with patch('recorder.audio.windows_mute._process_name', return_value='feishu.exe'):
             result = detect_raw(auto, 'User')
         self.assertEqual(result, (True, 'floating_toolbar', '打开麦克风', True))
+        button.GetChildren.assert_not_called()
 
     def test_browser_meeting_window_is_not_treated_as_feishu(self):
         rect = SimpleNamespace(width=lambda: 600, height=lambda: 400)

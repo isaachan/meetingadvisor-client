@@ -116,8 +116,7 @@ class CaptureJobTests(unittest.TestCase):
     def test_clean_stop_sends_stream_end_and_writes_wav(self):
         job, source = self.make_job()
         job.start()
-        self.assertTrue(wait_until(lambda: self.server.connections >= 1),
-                        'uplink never connected')
+        self.assertTrue(wait_until(lambda: source._sink is not None))
         for _ in range(30):
             source.push_frames(1)
         self.assertTrue(
@@ -133,8 +132,9 @@ class CaptureJobTests(unittest.TestCase):
     def test_interrupt_stop_has_no_stream_end(self):
         job, source = self.make_job()
         job.start()
-        self.assertTrue(wait_until(lambda: self.server.connections >= 1))
+        self.assertTrue(wait_until(lambda: source._sink is not None))
         source.push_frames(3)
+        self.assertTrue(wait_until(lambda: self.server.connections >= 1))
         job.request_stop(interrupt=True)
         self.assertTrue(job.wait(timeout=15))
         self.assertEqual(job.result['exit_code'], 130)
@@ -144,7 +144,7 @@ class CaptureJobTests(unittest.TestCase):
         self.server.bad_tokens.add(ARGS['token'])
         job, source = self.make_job()
         job.start()
-        self.assertTrue(wait_until(lambda: self.server.connections >= 1))
+        self.assertTrue(wait_until(lambda: source._sink is not None))
         source.push_frames(2)
         self.assertTrue(job.wait(timeout=15))
         self.assertEqual(job.result['exit_code'], 2)
@@ -199,7 +199,7 @@ class CaptureJobTests(unittest.TestCase):
         source = FinalFrameSource('loopback')
         job = CaptureJob(args, out_root=self.out_root, sources=[source])
         job.start()
-        self.assertTrue(wait_until(lambda: self.server.connections >= 1))
+        self.assertTrue(wait_until(lambda: source._sink is not None))
         job.request_stop()
         self.assertTrue(job.wait(timeout=15))
         self.assertEqual(self.server.stream_ends.get('loopback'), 1)

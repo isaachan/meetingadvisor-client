@@ -2,11 +2,13 @@
 import threading
 import time
 import importlib
+import logging
 
 from .frames import AudioFrame, SourceEvent
 from .sources import AudioSource
 from .windows_mute import FeishuMuteDetector
 
+LOG = logging.getLogger(__name__)
 
 _soundcard_lock = threading.Lock()
 _soundcard_ready = None
@@ -96,6 +98,7 @@ class WindowsMicBackend:
             raise RuntimeError(f"找不到默认麦克风：{device['name']}")
         _, index, info = match
         candidates = (48000, 44100, 32000, 16000, int(info['default_samplerate']))
+        last_error = None
         for rate in dict.fromkeys(candidates):
             try:
                 sd.check_input_settings(device=index, samplerate=rate, channels=1, dtype='float32')
@@ -103,9 +106,9 @@ class WindowsMicBackend:
                                         dtype='float32', callback=callback,
                                         blocksize=max(1, int(rate * 0.03)))
                 return stream, rate
-            except Exception:
-                continue
-        raise RuntimeError(f"无法打开麦克风：{device['name']}")
+            except Exception as exc:
+                last_error = exc
+        raise RuntimeError(f"无法打开麦克风：{device['name']} ({last_error})") from last_error
 
 
 class WindowsMicSource(AudioSource):
@@ -140,6 +143,10 @@ class WindowsMicSource(AudioSource):
                         'device': None, 'in_meeting': False}
         self._finished = False
         self._silence_at = None
+        self.session_id = None
+        self._last_diagnostic = None
+        self._real_samples = 0
+        self._silence_samples = 0
 
     def start(self, sink):
         self._sink = sink
@@ -181,6 +188,7 @@ class WindowsMicSource(AudioSource):
             frame = AudioFrame(self.source_id, self._seq, self._offset,
                                self.rate, 1, out.tobytes(), self.clock())
             self._offset += len(out)
+            self._real_samples += len(out)
             self._sink(frame)
 
     def _close_stream(self):
@@ -209,12 +217,14 @@ class WindowsMicSource(AudioSource):
                 self._input_rate = rate
                 self._stream = stream
                 self._device = device
-                self._active = True
                 self._buffer = None
                 self._position = 0.0
-                self._silence_at = None
-                self._emit('gap_end')
             stream.start()
+            with self._lock:
+                if self._stream is stream:
+                    self._emit('gap_end')
+                    self._silence_at = None
+                    self._active = True
         except Exception:
             self._close_stream()
             raise
@@ -237,6 +247,7 @@ class WindowsMicSource(AudioSource):
             self._sink(AudioFrame(self.source_id, self._seq, self._offset,
                                   self.rate, 1, b'\0' * (count * 4), now))
             self._offset += count
+            self._silence_samples += count
 
     def _tick(self):
         try:
@@ -246,12 +257,35 @@ class WindowsMicSource(AudioSource):
 
     def _update_device(self):
         state = self.detector.get_state()
+        try:
+            self._apply_device_state(state)
+        finally:
+            self._diagnose(state)
+
+    def _diagnose(self, state):
+        mode = self._status['state']
+        source = state.get('source')
+        detail = self._status['detail'] if mode in ('error', 'no_device', 'unknown') else ''
+        signature = (mode, source, state.get('known'), state.get('muted'),
+                     state.get('in_meeting'), self._status['device'], detail)
+        if signature != self._last_diagnostic:
+            self._last_diagnostic = signature
+            with self._lock:
+                real, silence = self._real_samples, self._silence_samples
+            LOG.info('mic state session=%s source=%s capture=%s detector=%s known=%s '
+                     'muted=%s in_meeting=%s device=%s age_ms=%s scan_ms=%s '
+                     'real_samples=%s silence_samples=%s detail=%s',
+                     self.session_id, self.source_id, *signature[:-1],
+                     state.get('age_ms'), state.get('scan_ms'), real, silence, detail)
+
+    def _apply_device_state(self, state):
         in_meeting = bool(state.get('in_meeting', False))
         allowed = state.get('known') and state.get('muted') is False and not self._manual_pause
         if not allowed:
             self._close_stream()
             mode = 'muted' if state.get('known') and state.get('muted') else 'unknown'
-            self._status = {'state': mode, 'detail': state.get('detail', ''),
+            detail = '本地采集已暂停' if self._manual_pause else state.get('detail', '')
+            self._status = {'state': mode, 'detail': detail,
                             'device': None, 'in_meeting': in_meeting}
             return
         try:
@@ -293,6 +327,7 @@ class WindowsMicSource(AudioSource):
                 except Exception as exc:
                     self._status = {'state': 'error', 'detail': str(exc),
                                     'device': None, 'in_meeting': False}
+                    self._diagnose({'source': 'backend_init'})
                     while not self._stop.is_set():
                         self._silence()
                         self._stop.wait(self.interval)
@@ -325,3 +360,7 @@ class WindowsMicSource(AudioSource):
         self.detector.stop()
         if self._sink is not None:
             self._emit('source_stopped')
+            with self._lock:
+                real, silence = self._real_samples, self._silence_samples
+            LOG.info('mic stopped session=%s source=%s real_samples=%s silence_samples=%s',
+                     self.session_id, self.source_id, real, silence)

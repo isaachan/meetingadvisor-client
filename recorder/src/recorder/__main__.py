@@ -260,6 +260,9 @@ def build_parser():
 
 
 def main() -> None:
+    import logging
+
+    logging.basicConfig(level=logging.INFO, format='%(message)s')
     parser = build_parser()
     args = parser.parse_args()
     try:

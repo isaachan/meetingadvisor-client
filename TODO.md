@@ -1,5 +1,7 @@
 # 待办
 
+- [ ] **T49 · 支持 macOS 12 Monterey 采集**：见 [方案](docs/plans/2026-12-13-macos-monterey-support.md)。已发布 macOS 包最低实际为 macOS 14.4/26，Monterey 启动即被 dyld 拒绝；且 SCK 系统音频需 macOS 13+、进程 tap 需 14.2+，仅改构建参数只能启动不能采集。方案：12.3 启动基线 + 虚拟声卡（BlackHole/自研 HAL）+ Multi-Output 路由 + 12 专用 `sounddevice` 采集源，13+ 保留 SCK；待确认驱动路线后实施。
+
 - [x] **T48 · 将 macOS 辅助功能权限列为必需**（2026-12-13 完成）：文档不再把辅助功能描述为可选；`recorder/README.md` 与 `gui/README.md` 将麦克风、屏幕与系统录制、辅助功能并列为必需授权，并说明辅助功能用于读取飞书麦克风按钮、图标识别为控件不可用时的兜底。本轮仅更新文档，无代码变更。
 
 - [x] **T47 · 修复 macOS 因旧包 quarantine 属性导致自动更新永远失败**（2026-12-10 完成）：见 [根因与实现](docs/plans/2026-12-10-macos-quarantine-update.md)。`MacInstaller._locate_app()` 曾因旧 `.app` 带 `com.apple.quarantine`（浏览器下载残留）直接抛 `ManualUpdateRequired`，导致下载校验通过却永远装不上。删除该判断与 `_has_quarantine`/`runner`；`HELPER` 在 `ditto` 解包后自动 `xattr -dr com.apple.quarantine` 兜底新包。按用户要求不改失败文案、不留手动退路、不处理存量客户端。GUI 204 项单测、ruff、pyright 通过；真机待下一版验收。

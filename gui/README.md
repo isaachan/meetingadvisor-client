@@ -25,7 +25,7 @@ python3 -m venv .venv
 连接／断开也收在托盘菜单里。托盘菜单「设置」会打开独立的设置窗口，可修改服务器地址，并选择“发现会话后自动连接”（默认开启，已保存的关闭选择继续保留）。换服务器地址会清除设备凭据并要求重新登录。自动连接每个会话只发起一次；暂停后不会自动重连。若服务返回多个会话，客户端拒绝任选一个连接。
 设置中的「恢复默认」会将服务器地址和自动连接开关恢复为默认值，点击「完成」后保存；采集中该按钮不可用。恢复到同一服务器时保留登录，改变服务器时重新登录。
 最小化都采用系统原生行为：macOS 收进 Dock，点击 Dock 中的窗口或菜单栏图标恢复；Windows/其他平台留在任务栏，从任务栏恢复；最小化期间连接继续。关闭主窗口（×）才收进托盘。托盘/菜单栏图标颜色反映状态（灰/绿/红），左键单击（或双击）恢复窗口，右键弹出菜单提供连接/断开/设置/退出；首次收进托盘会提示一次。两端关闭主窗口（×）都只隐藏，保持登录、后台发现和当前连接；macOS 从 Dock/菜单栏恢复，Windows 从托盘恢复，托盘不可用时退回任务栏最小化。Dock/托盘菜单「退出」及 Cmd+Q 才退出程序，无需确认；如有连接，先停止并最多等待 6 秒收尾。
-本机麦克风随连接固定启用，并跟随飞书会议静音状态；请按系统提示授权麦克风及屏幕录制权限。状态未知时不会打开本机麦克风。
+本机麦克风随连接固定启用，并跟随飞书会议静音状态；请按系统提示授权麦克风、屏幕录制及辅助功能权限。状态未知时不会打开本机麦克风。
 
 ## 打包
 
@@ -53,7 +53,7 @@ sh gui/macos/build.sh
 
 脚本建立独立虚拟环境、预编译 Swift helper（SCK 采集 + 静音检测）并运行 PyInstaller。结果为 `gui/dist/macos/MeetingAdvisor.app`（onedir，架构跟随构建机），以及可直接分发的 `gui/dist/macos/MeetingAdvisor-macos-<arch>.zip`（ditto 压缩，保留可执行位）。也可在 GitHub Actions 中手动运行 `macOS GUI build` workflow，下载产物。
 
-使用稳定自签身份（默认 `MeetingAdvisor Self-Signed`）签名，保证 TCC 授权在自更新后仍归属同一应用；CI 从 Secrets 导入临时 keychain，缺签名材料时直接失败。本地首次构建可用 `sh gui/macos/make-signing-cert.sh` 生成证书后运行 `sh gui/macos/build.sh --require-signing`。仍不公证：首次运行请**右键打开**绕过 Gatekeeper 引导；TCC 授权（屏幕录制 = SCK 采集、麦克风 = 开 mic 时）一次授权长期有效。打包机无需在目标机安装任何依赖。
+使用稳定自签身份（默认 `MeetingAdvisor Self-Signed`）签名，保证 TCC 授权在自更新后仍归属同一应用；CI 从 Secrets 导入临时 keychain，缺签名材料时直接失败。本地首次构建可用 `sh gui/macos/make-signing-cert.sh` 生成证书后运行 `sh gui/macos/build.sh --require-signing`。仍不公证：首次运行请**右键打开**绕过 Gatekeeper 引导；TCC 授权（屏幕录制 = SCK 采集与图标识别、辅助功能 = 读取飞书麦克风按钮、麦克风 = 开 mic 时）一次授权长期有效。打包机无需在目标机安装任何依赖。
 
 ### Windows（.exe）
 

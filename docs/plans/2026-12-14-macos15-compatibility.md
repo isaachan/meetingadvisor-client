@@ -27,3 +27,12 @@
 - 首次启动、恢复与静音重启复用同一等待逻辑；重新启动时清除旧格式，关闭进程管道并回收已终止子进程。畸形 JSON、非对象 JSON 和非法 UTF-8 不再使状态读取线程提前异常。
 - 新增 9 项真实子进程测试：dyld 文本错误及时返回且原文入日志、无输出退出（包括码 0）、error/stopped 提前唤醒、真正无响应超时、stderr 上限、畸形状态后的正常启动/恢复、恢复失败无错误 gap_end，以及格式错误。
 - recorder 全量 71 项、GUI 全量 211 项通过；两模块 ruff、pyright 通过。原有静音自动重启用例通过。
+
+### T61：候选包与目标系统运行时
+
+- 源码提交：`24575a52397d2de6c0e141877377ab1f79ec170d`，构建前工作区干净。内部候选包仍为 0.1.10，不替换线上发布资产，也不触发正式发布。
+- 产物：`gui/dist/macos/MeetingAdvisor-macos-arm64-v0.1.10-macos15-candidate-24575a5.zip`；31,115,056 字节；SHA-256 `c5cc8e95fe6e220ad0f9f3b8d0fb8832aab29f8a2305f5012941d2109646b8cd`。构建信息、原生文件扫描及宿主/VM 原始 JSON 冒烟报告在同目录。
+- 宿主 macOS 26.6.2 / arm64：实际包以及最终 zip 重新解包后的严格深度签名、42 个原生文件检查、冻结包离线冒烟均通过；签名身份 `MeetingAdvisor Self-Signed`。
+- UTM macOS 15.8.3（24H241）/ arm64：通过仅绑定宿主 VM 网桥、限制为该 VM IP 的临时 HTTP 服务传入同一 zip；下载 SHA-256 与严格深度签名通过。实际冻结 Python 3.11.15 / Qt 6.9.3、PortAudio、CA 文件、SCK runtime 与静音判断样例均通过，终端输出 `MACOS15_RUNTIME_OK`；原来的 dyld 缺库启动错误不再发生。原始 `vm-smoke-report.json` 已回传到宿主产物目录；临时服务已关闭。
+- 已在 VM 确认旧进程最近一次采集已结束后退出旧进程，备份旧 App 到 `~/Downloads/MeetingAdvisor-macos15-candidate-24575a5/backups/MeetingAdvisor-before-candidate-20261214-205309.app`，安装新包至 `/Applications/MeetingAdvisor.app`。替换前后 config/credentials 的校验一致，仅输出 `CONFIG_PRESERVED`，未输出凭据内容。正常启动保留登录并显示灰圈主页；未修改 Monterey App。UTM 输入捕获开关已恢复原状态。
+- 已请用户在该 VM 上线测试会议，手动处理系统麦克风授权并验证静音切换与双方字幕。此项以及新包在 macOS 26 的真实会议仍未记录为通过，T61 暂不勾选完成。

@@ -21,3 +21,5 @@
 - T61 的圆圈与 loopback 已获用户确认，mic 与完整会议验收仍未完成。候选包构建和目标 VM 复测单独记录。
 
 - `sh monterey/check.sh` 通过：三模块 ruff/pyright、Monterey 40 项、GUI 211 项、recorder 74 项；兼容 helper 已以 macOS 12.3 目标重新编译并通过原生绿色样例。
+
+- 修复候选包 `9dbf219` 已在 VM 通过运行时与原生绿色样例检查并安装，登录和设置保留。真实说话/静音复测待用户反馈，详见 [T61 记录](2026-12-14-macos15-compatibility.md)。

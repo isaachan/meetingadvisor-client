@@ -36,3 +36,12 @@
 - UTM macOS 15.8.3（24H241）/ arm64：通过仅绑定宿主 VM 网桥、限制为该 VM IP 的临时 HTTP 服务传入同一 zip；下载 SHA-256 与严格深度签名通过。实际冻结 Python 3.11.15 / Qt 6.9.3、PortAudio、CA 文件、SCK runtime 与静音判断样例均通过，终端输出 `MACOS15_RUNTIME_OK`；原来的 dyld 缺库启动错误不再发生。原始 `vm-smoke-report.json` 已回传到宿主产物目录；临时服务已关闭。
 - 已在 VM 确认旧进程最近一次采集已结束后退出旧进程，备份旧 App 到 `~/Downloads/MeetingAdvisor-macos15-candidate-24575a5/backups/MeetingAdvisor-before-candidate-20261214-205309.app`，安装新包至 `/Applications/MeetingAdvisor.app`。替换前后 config/credentials 的校验一致，仅输出 `CONFIG_PRESERVED`，未输出凭据内容。正常启动保留登录并显示灰圈主页；未修改 Monterey App。UTM 输入捕获开关已恢复原状态。
 - 已请用户在该 VM 上线测试会议，手动处理系统麦克风授权并验证静音切换与双方字幕。此项以及新包在 macOS 26 的真实会议仍未记录为通过，T61 暂不勾选完成。
+
+### T61：绿色电平修复候选包
+
+- 用户复测首包确认圆圈切换正确、loopback 收音正常；开麦说话时绿色电平导致 mic 未知，另以 T62 修复。
+- 从干净提交 `9dbf219a9915a00934f09b241878a2f5c9700034` 重建标准包，仍为内部 0.1.10 候选版。产物 `gui/dist/macos/MeetingAdvisor-macos-arm64-v0.1.10-macos15-candidate-9dbf219.zip`，31,118,110 字节，SHA-256 `375bd7fee73d085691aef24d4ec55dd80ff4054b4271f13a12db96cc3daee233`。构建信息与宿主/VM JSON 报告以 `9dbf219` 后缀独立保留，旧 zip 保留。
+- 42 个原生文件兼容性检查、签名检查及宿主 macOS 26.6.2 冻结包检查通过；最终 zip 重新解包后签名与离线运行时检查通过，包内 helper 的全绿色、紧凑绿色、红绿冲突与缺失锚点样例通过。
+- 用户确认测试会议已结束后，在 UTM macOS 15.8.3 下载同一 zip，校验 SHA-256、严格深度签名，运行冻结包及上述 4 种原生样例，通过后才替换 App。终端输出 `MACOS15_RUNTIME_GREEN_FIXTURES_OK`、`CANDIDATE_INSTALLED CONFIG_PRESERVED`。正常窗口再次显示灰圈，未退出登录；配置与凭据校验一致，未输出内容。
+- 本轮旧候选包备份为 `~/Downloads/MeetingAdvisor-macos15-candidate-9dbf219/backups/MeetingAdvisor-before-candidate-20261214-211614.app`，首次原版备份保留。临时传输服务已停止，UTM 控制台恢复原显示方式，输入捕获保持关闭。未发布、未 push。
+- 已请用户以连续说话产生绿色覆盖，并重复两次静音/开麦和检查本机字幕。真实 mic 修复效果尚待反馈，T61 保持未完成；新包在 macOS 26 的真实会议也未验收。

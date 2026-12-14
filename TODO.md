@@ -1,7 +1,7 @@
 # 待办
 
 - [x] **T51 · Monterey 原生兼容 helper**（2026-12-14 完成）：见 [T49 实施计划](docs/plans/2026-12-13-macos-monterey-support.md)。构建时组合共享静音算法和旧窗口截图适配，新增 Core Audio 设备/子设备/默认路由及权限诊断，现有 helper 源码不变。两个二进制 `minos 12.3`；原生判断/图标样例及源码变化守卫等 3 项测试、ruff、pyright 通过，设备 JSON 本机检查通过；目标系统真实会议识别待验收。
-- [ ] **T52 · Monterey 采集后端与独立客户端入口**：见 [T49 实施计划](docs/plans/2026-12-13-macos-monterey-support.md)。实现虚拟设备音频转换、故障恢复、准备向导、独立配置/自启及更新隔离；复用 GUI 与上传协议，验证原有模块回归。
+- [x] **T52 · Monterey 采集后端与独立客户端入口**（2026-12-14 完成）：见 [T49 实施计划](docs/plans/2026-12-13-macos-monterey-support.md)。新增高质量流式重采样、显式 gap/设备恢复、路由与权限检查、准备向导、独立配置/自启、手动兼容包更新和服务端最低版本门控。通过现有注入接口复用 GUI 与上传协议，`gui`/`recorder` 源码未改。兼容版 27 项测试（含双源真实 WS 协议上传/静音/收尾）、GUI 204 项和 recorder 62 项回归，以及三模块 ruff/pyright 通过；真实飞书音频与 VM 行为待验收。
 - [ ] **T53 · Monterey 独立构建与本地安装包**：见 [T49 实施计划](docs/plans/2026-12-13-macos-monterey-support.md)。锁定兼容依赖、检查所有 Mach-O 部署目标、构建签名 `.app` 与 `.zip` 至 `monterey/dist/`，完成本机冒烟与交付说明；VM/真机验收单独记录。
 
 - [x] **T50 · 建立 Monterey 兼容版目录与隔离边界**（2026-12-14 完成）：在当前 trunk 下新增 [`monterey/`](monterey/README.md)，记录独立构建环境、兼容后端、产物与更新分发的边界，并同步 T49 计划。仅建立目录和文档，尚未实现兼容构建或采集功能；现有正式版依赖、实现与发布流程未改。

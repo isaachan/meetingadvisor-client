@@ -16,6 +16,7 @@ stdin: the line "stop" (or EOF) requests graceful shutdown.
 from collections.abc import Callable
 import hashlib
 import json
+import logging
 import os
 from pathlib import Path
 import shutil
@@ -32,6 +33,8 @@ Sink = Callable[[object], None]
 _START_TIMEOUT_S = 20.0
 _STOP_TIMEOUT_S = 8.0
 _READ_CHUNK = 65536
+_STDERR_LIMIT = 8192
+LOG = logging.getLogger(__name__)
 
 
 class SourceStartError(RuntimeError):
@@ -109,6 +112,8 @@ class SwiftLoopbackSource(AudioSource):
         self._offset = 0
         self._offset_lock = threading.Lock()
         self._live = threading.Event()
+        self._startup_done = threading.Event()
+        self._stderr_tail = b''
         self._format: dict | None = None
         self._stop_reason: str | None = None
         self._paused = False
@@ -119,20 +124,30 @@ class SwiftLoopbackSource(AudioSource):
     def start(self, sink: Sink) -> None:
         self._sink = sink
         self._spawn()
-        if not self._live.wait(_START_TIMEOUT_S):
+        self._await_stream()
+        watchdog = threading.Thread(target=self._silent_watchdog, daemon=True,
+                                    name=f'{self.source_id}-watchdog')
+        watchdog.start()
+        self._threads.append(watchdog)
+
+    def _await_stream(self) -> None:
+        ready = self._startup_done.wait(_START_TIMEOUT_S)
+        proc = self._proc
+        code = proc.poll() if proc is not None else None
+        if not ready or not self._live.is_set() or self._stop_reason or code is not None:
+            reason = self._stop_reason or ('helper exited before stream started' if ready else 'timeout')
+            # Preserve the observed exit code; a timeout's own kill is not the cause.
             self._kill()
-            raise SourceStartError(
-                f'SCK helper did not start a stream: {self._stop_reason or "timeout"}')
+            LOG.error('SCK helper startup failed reason=%s exit_code=%s stderr=%s',
+                      reason, code, self._stderr_tail.decode('utf-8', errors='replace'))
+            detail = f'{reason} (exit_code={code})' if code is not None else reason
+            raise SourceStartError(f'SCK helper did not start a stream: {detail}')
         if self._format and (self._format.get('rate') != self.rate
                              or self._format.get('channels') != self.channels):
             self._kill()
             raise SourceStartError(
                 f'SCK helper format mismatch: {self._format} '
                 f'!= {self.rate}Hz/{self.channels}ch')
-        watchdog = threading.Thread(target=self._silent_watchdog, daemon=True,
-                                    name=f'{self.source_id}-watchdog')
-        watchdog.start()
-        self._threads.append(watchdog)
 
     def _spawn(self) -> None:
         assert self._sink is not None
@@ -147,6 +162,9 @@ class SwiftLoopbackSource(AudioSource):
             args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.PIPE)
         self._live.clear()
+        self._startup_done.clear()
+        self._stderr_tail = b''
+        self._format = None
         self._stop_reason = None
         self._last_sound_at = self._clock()
         self._threads = [
@@ -194,44 +212,57 @@ class SwiftLoopbackSource(AudioSource):
             self._kill()
             try:
                 self._spawn()
-            except (SourceStartError, OSError, FileNotFoundError):
+                self._await_stream()
+            except (SourceStartError, OSError) as exc:
                 sink(SourceEvent(self.source_id, 'device_error', self._clock(),
-                                 {'message': 'silent restart: helper respawn failed'}))
-                return
-            if not self._live.wait(_START_TIMEOUT_S):
-                self._kill()
-                sink(SourceEvent(self.source_id, 'device_error', self._clock(),
-                                 {'message': 'silent restart: helper start timeout'}))
+                                 {'message': f'silent restart: {exc}'}))
                 return
             sink(SourceEvent(self.source_id, 'gap_end', self._clock()))
 
     def _read_status(self) -> None:
         proc, sink = self._proc, self._sink
         assert proc is not None and sink is not None and proc.stderr is not None
-        for line in proc.stderr:
+        while line := proc.stderr.readline(_STDERR_LIMIT):
+            self._stderr_tail = (self._stderr_tail + line)[-_STDERR_LIMIT:]
             try:
                 event = json.loads(line)
-            except json.JSONDecodeError:
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                continue
+            if not isinstance(event, dict):
                 continue
             kind = event.get('event')
             if kind == 'started':
                 self._live.set()
+                self._startup_done.set()
                 sink(SourceEvent(self.source_id, 'helper_started',
                                  self._clock(), {'mode': event.get('mode')}))
             elif kind == 'format':
                 self._format = {'rate': event.get('rate'),
                                 'channels': event.get('channels')}
                 self._live.set()
+                self._startup_done.set()
             elif kind == 'target':
                 sink(SourceEvent(self.source_id, 'target_apps',
                                  self._clock(), {'apps': event.get('apps')}))
             elif kind == 'error':
-                self._stop_reason = event.get('message')
+                self._stop_reason = str(event.get('message') or 'helper reported an error')
+                self._startup_done.set()
                 sink(SourceEvent(self.source_id, 'device_error',
                                  self._clock(), {'message': event.get('message')}))
             elif kind == 'stopped':
-                self._stop_reason = self._stop_reason or event.get('reason')
+                self._stop_reason = self._stop_reason or str(event.get('reason') or 'helper stopped')
+                self._startup_done.set()
+        # dyld/loader errors are plain stderr, not our JSON protocol. EOF must
+        # wake startup even if the child never reached Swift main().
+        try:
+            proc.wait(timeout=0.2)
+        except subprocess.TimeoutExpired:
+            pass
         self._live.clear()
+        self._stop_reason = self._stop_reason or (
+            'helper exited before stream started' if proc.poll() is not None
+            else 'helper status stream closed')
+        self._startup_done.set()
 
     def pause(self) -> None:
         if self._paused or self._proc is None or self._sink is None:
@@ -245,11 +276,12 @@ class SwiftLoopbackSource(AudioSource):
         if not self._paused or self._sink is None:
             return
         self._paused = False
-        self._spawn()
-        if not self._live.wait(_START_TIMEOUT_S):
-            self._kill()
+        try:
+            self._spawn()
+            self._await_stream()
+        except (SourceStartError, OSError) as exc:
             self._sink(SourceEvent(self.source_id, 'device_error', self._clock(),
-                                   {'message': 'resume failed: helper restart timeout'}))
+                                   {'message': f'resume failed: {exc}'}))
             return
         self._sink(SourceEvent(self.source_id, 'gap_end', self._clock()))
 
@@ -268,7 +300,9 @@ class SwiftLoopbackSource(AudioSource):
             proc.wait(timeout=_STOP_TIMEOUT_S)
         except subprocess.TimeoutExpired:
             proc.kill()
+            proc.wait()
         self._join_threads()
+        self._close_pipes(proc)
         self._proc = None
         if self._sink is not None:
             self._sink(SourceEvent(self.source_id, 'source_stopped', self._clock(),
@@ -282,7 +316,14 @@ class SwiftLoopbackSource(AudioSource):
             proc.kill()
         proc.wait()
         self._join_threads()
+        self._close_pipes(proc)
         self._proc = None
+
+    @staticmethod
+    def _close_pipes(proc: subprocess.Popen) -> None:
+        for pipe in (proc.stdin, proc.stdout, proc.stderr):
+            if pipe is not None:
+                pipe.close()
 
     def _join_threads(self) -> None:
         current = threading.current_thread()

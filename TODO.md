@@ -1,7 +1,7 @@
 # 待办
 
 - [x] **T59 · 正式版 macOS 15/26 构建兼容性**（2026-12-14）：见 [实施计划](docs/plans/2026-12-14-macos15-compatibility.md)。独立 Python 3.11 构建环境固定兼容依赖，两个 helper 显式指定 macOS 15.0，新增整包检查与离线冻结包冒烟；42 个原生文件检查及 macOS 26 本机冒烟通过。GUI 211 项、recorder 62 项及两模块 ruff/pyright 通过。实际 macOS 15 与会议验收按 T61 单独执行。
-- [ ] **T60 · SCK helper 提前退出诊断**：见 [实施计划](docs/plans/2026-12-14-macos15-compatibility.md)。启动失败立即报错并保留原始 stderr，覆盖 dyld 崩溃及正常启动回归。
+- [x] **T60 · SCK helper 提前退出诊断**（2026-12-14）：见 [实施计划](docs/plans/2026-12-14-macos15-compatibility.md)。组件 EOF、error/stopped 事件立即唤醒启动等待，日志保留观察到的退出码和最多 8 KiB 原始 stderr；同样覆盖恢复与静音重启，清理子进程管道。新增 9 项真实子进程回归；recorder 71 项、GUI 211 项及两模块 ruff/pyright 通过。
 - [ ] **T61 · macOS 15/26 候选包验收**：见 [实施计划](docs/plans/2026-12-14-macos15-compatibility.md)。构建实际候选包，检查签名、冻结运行时和目标系统；分别记录自动检查与真实会议验收结果。
 
 - [x] **T58 · 记录 Monterey VM 音频复测结果**（2026-12-14）：用户确认修正飞书输出后 loopback 和 mic 均正常，目前无新问题。更新兼容版状态及 T49 验收记录；本轮仅文档变更，未另做静音切换、设备切换或休眠恢复验收。

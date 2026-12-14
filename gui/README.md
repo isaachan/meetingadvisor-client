@@ -89,6 +89,7 @@ GUI 只在本地写诊断日志，不上报远端。默认目录：
 | Linux/开发 | `~/.local/state/gui/logs/` |
 
 - `gui.log`：启动/退出、登录与网络状态、采集起停及异常；每日滚动，保留 7 天。
+- SCK 组件在启动阶段提前退出或返回错误时立即报告失败；日志保留观察到的退出码及最多 8 KiB 原始 stderr，便于定位 dyld 缺库等非 JSON 错误。仍在运行但未响应的组件继续使用 20 秒启动超时。
 - `gui-fatal.log`：原生崩溃（段错误/abort）时的线程栈（`faulthandler`）。
 - 未捕获异常（主线程/工作线程）、Qt 警告与 critical 也写入 `gui.log`。
 - 可用环境变量 `GUI_LOG_DIR` 覆盖目录，便于现场排障。

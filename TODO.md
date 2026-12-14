@@ -1,5 +1,9 @@
 # 待办
 
+- [x] **T51 · Monterey 原生兼容 helper**（2026-12-14 完成）：见 [T49 实施计划](docs/plans/2026-12-13-macos-monterey-support.md)。构建时组合共享静音算法和旧窗口截图适配，新增 Core Audio 设备/子设备/默认路由及权限诊断，现有 helper 源码不变。两个二进制 `minos 12.3`；原生判断/图标样例及源码变化守卫等 3 项测试、ruff、pyright 通过，设备 JSON 本机检查通过；目标系统真实会议识别待验收。
+- [ ] **T52 · Monterey 采集后端与独立客户端入口**：见 [T49 实施计划](docs/plans/2026-12-13-macos-monterey-support.md)。实现虚拟设备音频转换、故障恢复、准备向导、独立配置/自启及更新隔离；复用 GUI 与上传协议，验证原有模块回归。
+- [ ] **T53 · Monterey 独立构建与本地安装包**：见 [T49 实施计划](docs/plans/2026-12-13-macos-monterey-support.md)。锁定兼容依赖、检查所有 Mach-O 部署目标、构建签名 `.app` 与 `.zip` 至 `monterey/dist/`，完成本机冒烟与交付说明；VM/真机验收单独记录。
+
 - [x] **T50 · 建立 Monterey 兼容版目录与隔离边界**（2026-12-14 完成）：在当前 trunk 下新增 [`monterey/`](monterey/README.md)，记录独立构建环境、兼容后端、产物与更新分发的边界，并同步 T49 计划。仅建立目录和文档，尚未实现兼容构建或采集功能；现有正式版依赖、实现与发布流程未改。
 
 - [ ] **T49 · 支持 macOS 12 Monterey 采集**：见 [方案](docs/plans/2026-12-13-macos-monterey-support.md)。UTM 12.6.1 已复现 PySide6 导入时缺少系统 libc++ 符号；SCK 系统音频需 macOS 13+，仅修构建不足以实现完整采集。按 trunk-based development 在 `monterey/` 内维护独立兼容构建、虚拟音频设备后端、静音识别适配与更新分发，复用现有业务逻辑，保留正式版现有路径；先验收 VM 启动，再验证飞书独立音频路由与真机完整采集。T50 已完成目录与边界文档，其余功能待实现。

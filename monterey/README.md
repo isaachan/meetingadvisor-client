@@ -4,7 +4,9 @@
 
 ## 当前状态
 
-目前仅建立目录和开发边界，尚未实现兼容构建或音频后端。
+已实现独立构建、虚拟音频设备采集、流式重采样、断连恢复、旧系统截图与静音识别、准备向导及独立运行数据。复用现有 GUI 与上传协议，未修改现有 `gui`/`recorder` 源码。
+
+当前为兼容测试版：本机合成音频/协议/界面检查与目标系统真实会议验收分别记录，不将本机构建成功视为已通过 Monterey 真机验收。
 
 已在 UTM macOS 12.6.1 中观察到现有客户端导入 `PySide6.QtCore` 失败：`QtCore.abi3.so` 依赖的 `__libcpp_verbose_abort` 符号无法从系统 `/usr/lib/libc++.1.dylib` 解析。该环境用于后续启动与登录验收；完整音频行为还需验证虚拟机设备能力，并在目标系统真机上验收。
 
@@ -24,3 +26,44 @@
 3. 验证设备切换、断线恢复、安装与更新，以及现有正式版回归。
 
 每个实现任务分别记录到 `TODO.md`，运行仓库要求的检查后独立提交。完整采集验收完成前，不将测试包标记为功能完整的 Monterey 支持版本。
+
+## 本地构建与检查
+
+需要 Apple Silicon Mac、Xcode Command Line Tools 和 CPython 3.11。首次构建可通过 `MONTEREY_PYTHON=/绝对路径/python3.11` 指定解释器；已有 `.venv` 时使用该独立环境。构建锁定 `requirements.lock` 中全部依赖，包含 PySide6 Essentials 6.9.3、NumPy 1.26.4、soxr 0.5.0.post1 和 PyInstaller 6.19.0。
+
+```sh
+./monterey/build.sh
+./monterey/check.sh
+```
+
+`build.sh` 生成独立 helper、元数据、图标与软件包；扫描所有原生二进制的 arm64 架构、最低系统要求、包外动态库依赖和本次 VM 缺失的 libc++ 强依赖符号；签名后自动运行实际冻结包的本机冒烟，通过后才生成 zip。可用时使用本机 `MeetingAdvisor Self-Signed` 身份签名，也可用 `MONTEREY_SIGNING_IDENTITY` 指定身份；缺少身份时使用 ad-hoc，并在构建日志说明。
+
+产物位于 `monterey/dist/`：
+
+- `MeetingAdvisorMonterey.app` 与 `MeetingAdvisorMonterey-macos-arm64-v<version>-r1.zip`。
+- `compatibility-report.json`：逐个原生组件检查结果。
+- `build-info.json`：源代码提交、工作区状态、解释器和依赖版本。
+- `host-smoke-report.json`：冻结包的本机窗口、原生 helper 和音频转换检查。
+- `signature.txt`、`SHA256SUMS` 与本说明。
+
+## 在 Monterey 上安装和准备
+
+1. 将 zip 拷贝到 Monterey 并解压，把 `MeetingAdvisorMonterey.app` 放入「应用程序」。首次打开沿用自签名应用的右键「打开」方式；当前包未公证。
+2. 安装 [BlackHole 2ch](https://existential.audio/blackhole/)，按安装器提示完成设备安装；虚拟设备不随 App 分发。
+3. 从兼容版菜单栏打开「采集准备…」。在「音频 MIDI 设置」创建多输出设备，包含 BlackHole 和实际扬声器／耳机，按向导配置播放与时钟。
+4. 在飞书会议中单独将扬声器选为该多输出设备，确认可以听到会议声音。系统默认输出保持原来的播放设备；系统和飞书均使用真实麦克风作为输入。客户端会拒绝把虚拟设备或包含它的多输出设备设为系统默认输出，以免混入其他应用声音。
+5. 授权本兼容版的屏幕录制、辅助功能和麦克风，回到向导检测并确认后登录和连接会话。
+
+飞书扬声器的应用内选择由用户确认，客户端没有自动读取或修改飞书私有设置。更换耳机或飞书输出后需重新确认；检测到设备失效时采集会产生 gap 并重试，路由未恢复时关闭麦克风采集，不把 WebSocket 连通显示为采集正常。
+
+## 数据与更新
+
+- 独立 Bundle ID：`com.nioint.meetingadvisor.monterey`。
+- 配置、设备凭据、日志和录音：`~/Library/Application Support/gui-monterey/`；不导入正式版的登录状态，首次需要重新登录。
+- 独立开机启动项：`~/Library/LaunchAgents/com.nioint.meetingadvisor.monterey.plist`；不改正式版启动项。
+- 使用兼容包手动覆盖更新；不获取或安装正式版更新。服务端强制升级要求继续生效，触发时需获取更新后的兼容包。
+- 可用 `MEETINGADVISOR_MONTEREY_DATA_DIR` 指定测试数据目录。打包程序的 `--smoke-report /路径/report.json` 模式只验证窗口与运行时加载，不访问登录接口、不注册自启、不请求录音权限；测试时应配合临时数据目录使用。
+
+## 验收边界
+
+启动检查可在用户的 UTM 12.6.1 VM 上进行。完整采集仍需确认 VM 有可用输入/输出设备及权限；在与老板电脑同类的 Monterey 真机上验证飞书远端声音、本机静音、其他应用隔离、设备切换与休眠恢复后，才算完成 T49 的产品验收。

@@ -243,11 +243,27 @@ def run(*, smoke_report=None):
     if smoke_report is not None:
         app.processEvents()
         import PySide6
+        import certifi
+        import numpy as np
+        import sounddevice as sd
+        import subprocess
+        from .loopback import Converter
+        converter = Converter(48000, 2)
+        pcm = converter.convert(np.zeros((48000, 2), dtype=np.float32).tobytes()) + converter.finish()
+        assert len(pcm) // 4 == 16000, 'Packaged resampler failed'
+        assert Path(certifi.where()).is_file(), 'Packaged CA bundle missing'
+        native = NativeInventory()()
+        mute = subprocess.check_output([str(helper_path('monterey_mute')), '--check-decision',
+                                        'true', 'false'], text=True, timeout=5).strip()
+        assert mute == 'true', 'Packaged mute helper failed'
         Path(smoke_report).write_text(json.dumps({
             'version': __version__, 'revision': REVISION, 'qt': PySide6.__version__,
             'python': platform.python_version(), 'window_visible': window.isVisible(),
             'window_title': window.windowTitle(), 'data_root': str(root),
             'automatic_update_timer_active': window._update_timer.isActive(),
+            'resampled_frames': len(pcm) // 4, 'ca_bundle_present': True,
+            'native_inventory_devices': len(native['devices']), 'mute_fixture': mute,
+            'portaudio_version': sd.get_portaudio_version()[1],
         }, ensure_ascii=False, indent=2))
         window._prepare_exit()
         window.tray.tray.hide()

@@ -13,11 +13,16 @@ func visualSample() async -> (Bool?, String, Bool) {
     for row in rows {
         guard let pid = row[kCGWindowOwnerPID as String] as? Int32,
               let app = NSRunningApplication(processIdentifier: pid),
-              app.bundleIdentifier == "com.electron.lark.iron",
+              let bundle = app.bundleIdentifier, meetingBundles.contains(bundle),
               let windowID = row[kCGWindowNumber as String] as? UInt32,
               let rawBounds = row[kCGWindowBounds as String] as? NSDictionary,
               let bounds = CGRect(dictionaryRepresentation: rawBounds as CFDictionary),
               bounds.width >= 150, bounds.height >= 100 else { continue }
+        let title = row[kCGWindowName as String] as? String ?? ""
+        if bundle != "com.electron.lark.iron" &&
+            !meetingTitles.contains(where: { title.localizedCaseInsensitiveContains($0) }) {
+            continue
+        }
         found = true
         guard let image = CGWindowListCreateImage(
             .null, .optionIncludingWindow, windowID, [.boundsIgnoreFraming, .bestResolution]) else {

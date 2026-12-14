@@ -12,11 +12,11 @@
 - 兼容版的依赖锁定、构建入口、原生 helper、兼容后端、中间文件和产物均在该目录内维护；构建不回写现有 `gui` 的虚拟环境、源码生成文件或产物目录。
 - 复用现有业务与上传逻辑，保留现有正式版的依赖、SCK 采集和发布流程。公共代码确需接线时，单独划分任务并验证正式版行为。
 - 兼容版独立分发，防止自动更新装回不兼容的正式包；独立更新选择就绪前，测试包禁用自动安装正式版更新。
-- T50 仅完成目录与边界文档。下列构建、后端与安装功能仍待实施和验证。
+- T50 完成目录与边界文档；T51/T52 实现原生 helper、虚拟设备后端与独立客户端；T53 提供独立构建、软件包扫描和打包冒烟。目标系统 VM 与真实飞书音频验收仍单独保留。
 
 ## 根因（两层）
 
-1. **发布产物最低系统远高于 Monterey**：线上 `gui-v0.1.10` 的 macOS 包中，Qt 框架 `minos 14.4`，`shiboken6`、`PySide6/*.abi3.so` 与 Swift helper `minos 26.0`。启动时 Python 导入 PySide6 即被 dyld 拒绝，窗口尚未创建。该问题从 `gui-v0.1.0` 起就存在，所有已发布的 macOS 包都只能在实际为 macOS 26 的环境运行。
+1. **发布产物最低系统远高于 Monterey**：已检查的线上 `gui-v0.1.10` macOS 包中，Qt 框架 `minos 14.4`，`shiboken6`、`PySide6/*.abi3.so` 与 Swift helper `minos 26.0`。12.6.1 VM 日志进一步确认：Python 导入 PySide6 时，dyld 无法解析系统 libc++ 符号，导入失败并产生未捕获的 `ImportError`，窗口尚未创建。不将该次异常栈外推为所有历史版本的实际运行结果。
 2. **采集能力本身也高于 Monterey**：当前 macOS loopback 依赖 ScreenCaptureKit 的 `SCStreamOutputType.audio`，该 API 从 **macOS 13.0** 才提供；`macos_mute.swift` 截图回退使用的 `SCScreenshotManager` / `pointPixelScale` 要求 **macOS 14.0**；Core Audio 进程级 tap 要求 **macOS 14.2**。Monterey 没有公开 API 捕获其他进程的系统音频。
 
 因此“只改构建参数”只能让 app 在 Monterey 打开，仍采不到会议远端声音，不满足产品用途。
@@ -29,7 +29,7 @@
 
 ## 非目标
 
-- 不支持 Monterey 12.0–12.2（ScreenCaptureKit 框架从 12.3 才有）。
+- 本轮以 macOS 12.3 作为部署基线，不扩展验证 Monterey 12.0–12.2。
 - 现有正式版继续使用 SCK，不要求安装虚拟声卡；兼容版在 12 上使用独立音频后端。
 
 ## 方案对比
@@ -44,17 +44,17 @@
 
 ### Phase 0：12.3 启动基线（先决条件）
 
-- 在 `monterey/` 内锁定独立 Python、PySide6 和打包工具版本。候选为 Python 3.12 与 PySide6 6.9.3；最终以包内原生依赖扫描和 VM 启动结果为准，不修改 `gui/pyproject.toml`。
+- 在 `monterey/` 内使用独立 CPython 3.11（本机为 3.11.7），通过 `requirements.lock` 锁定 PySide6 Essentials 6.9.3 和全部依赖；不修改 `gui/pyproject.toml`。本地包扫描已确认 Qt 与绑定最低为 12.0，兼容 helper 为 12.3；VM 启动结果仍需验证。
 - 在 `monterey/` 内新增构建入口：`MACOSX_DEPLOYMENT_TARGET=12.3`；兼容 Swift helper 用显式 `-target arm64-apple-macosx12.3`；`Info.plist` 写 `LSMinimumSystemVersion=12.3`。所有生成文件输出到兼容目录。
 - 兼容入口只加载 Monterey 可用的后端与 helper；现有 SCK 音频 helper 不在 12 上运行，现有 helper 源码保持原有路径。兼容截图与静音 helper 在 `monterey/` 内实现。
-- 在 `monterey/` 内新增构建守卫：扫描所有 Mach-O 与实际 `LSMinimumSystemVersion`，超过 12.3 直接失败；使用固定构建环境，现有正式版 CI 不变。
+- 构建守卫为 `monterey/tools/check_bundle.py`：扫描所有 Mach-O 与实际 `LSMinimumSystemVersion`，超过 12.3、缺少 arm64、存在包外非系统库依赖或本次 VM 缺失符号的强依赖即失败；现有正式版 CI 不变。
 - Phase 0 验收：Monterey 上能打开登录页；13+/26 回归正常；构建守卫能拒绝当前 0.1.10 产物。
 
 ### Phase 1：macOS 12 虚拟设备采集源
 
 - 在 `monterey/` 内新增虚拟音频设备采集后端：
-  - 用 `sounddevice.InputStream` 打开虚拟设备输入（默认按名称匹配 `BlackHole 2ch`，可用环境变量覆盖）；
-  - 转 float32、16 kHz、单声道，复用现有 `AudioFrame`/`SourceEvent` 协议；
+  - 用 `sounddevice.RawInputStream` 打开向导选定的 BlackHole 输入，设备 UID 与名称分别用于实时检查与 PortAudio 选择，歧义设备拒绝连接；
+  - 使用 soxr 高质量流式转换为 float32、16 kHz、单声道，复用现有 `AudioFrame`/`SourceEvent` 协议；
   - 实现 pause/resume/stop、设备断连错误与重连语义，与 `sck_capture.py` 对齐。
 - 由兼容入口接入虚拟设备源与兼容静音检测器，复用现有麦克风门控与上传协议；现有 `gui/src/gui/platforms/macos.py:create_sources` 保留原行为。所需最小公共接线单独评估与回归。
 - 现有 `recorder` CLI 保留原行为；兼容版如需 CLI，使用显式兼容入口。
@@ -82,7 +82,7 @@
 - 独立兼容版 arm64 zip，最低 macOS 12.3；驱动不随包。
 - 在兼容版发布前确定产物命名、更新选择与安装/测试数据隔离；不直接复用正式版的自动安装更新入口。
 - 更新 `monterey/README.md` 与兼容版发布说明，公共文档有必要时再同步。
-- 迁移注意：0.1.x 老客户端在 <26 的机器上无法启动，自动更新不会执行；这些用户（含本次反馈的笔记本）需要手动下载并覆盖安装修复版一次。
+- 当前无法启动的旧客户端不能自行完成自动更新。兼容版以独立 App 名、Bundle ID、数据目录和开机启动项安装，首次重新登录；测试版采用兼容包手动更新，服务端最低版本门控继续生效。
 
 ## 验收
 
@@ -91,14 +91,14 @@
 - 构建守卫：当前 0.1.10 产物必须被拒绝；新产物所有 Mach-O `<= 12.3` 且 plist 一致。
 - 真机音频：远端语音 STT 可识别，无明显回声/漂移；切换输出设备后能恢复。
 
-## 工作量与风险
+## 实现与验证记录
 
-| 阶段 | 预估 |
-|---|---|
-| Phase 0 构建基线 + Swift 守卫 | 1–2 天 |
-| Phase 1 虚拟设备采集源 | 2–3 天 |
-| Phase 2 安装引导 + 路由检测 | 3–5 天 |
-| Phase 3 静音兼容 + Phase 4 打包/QA | 3–5 天（需 Monterey 真机） |
+- 新增代码、构建与测试均在 `monterey/`；现有 `gui`、`recorder` 与正式发布 workflow 源码未修改。
+- 原生截图 helper 在构建目录组合共享 AX/图标算法与 `CGWindowListCreateImage` 适配；支持独立会议进程及主进程中带会议标题的窗口。
+- 兼容版覆盖设备与路由拒绝、权限与确认门控、重采样及抗混叠、暂停/恢复/断连 gap、最终缓冲排空、登录与会话发现、真实双源 WS 协议上传及静音控制、更新和开机启动隔离。
+- 本机实际冻结包通过窗口、Qt、PortAudio、重采样、CA 文件、设备诊断 helper 和静音样例冒烟；115 个原生文件通过部署目标、架构与依赖检查。检查报告随包放入 `monterey/dist/`。
+- 现有 GUI/recorder 回归与兼容版测试记录在 `monterey/build/`，可用 `monterey/check.sh` 重跑。
+- 尚未连接用户的 UTM VM，也未在 Monterey 真机上采集真实飞书会议；这些验收项不因本机冒烟通过而完成。
 
 风险：
 
@@ -108,8 +108,8 @@
 - 兼容截图与 AX 在目标飞书版本的行为仍需验证，不能承诺仅靠旧截图 API 就完全等价。
 - 已有 UTM 12.6.1 VM 可用于启动验证；其音频设备能力需单独确认，最终仍需 Monterey 真机采集验收。
 
-## 待确认
+## 剩余验收
 
-1. 驱动路线：BlackHole 引导安装（最快）/ 公司自研 HAL plugin / 商用 Loopback。
-2. 公司终端策略是否允许安装虚拟音频驱动。
-3. 是否接受“用户需把系统输出切到 Multi-Output Device”的交互；还是要求 app 自动切换（风险更高）。
+1. UTM 12.6.1 上运行实际软件包，验证启动、登录和会话发现。
+2. 确认目标环境允许安装 BlackHole，并验证飞书独立扬声器设置；客户端不自动改系统音频输出。
+3. 在 Monterey 真机完成双源音频、静音识别、其他应用隔离、耳机切换与休眠恢复验收。

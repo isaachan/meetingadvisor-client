@@ -2,6 +2,16 @@
 # Build an arm64 Monterey package without touching the standard build directories.
 set -eu
 
+require_signing=0
+release=0
+for arg in "$@"; do
+    case "$arg" in
+        --require-signing) require_signing=1 ;;
+        --release) release=1; require_signing=1 ;;
+        *) echo "unknown argument: $arg" >&2; exit 2 ;;
+    esac
+done
+
 compat=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 root=$(dirname "$compat")
 cd "$root"
@@ -48,21 +58,31 @@ iconutil -c icns "$iconset" -o "$compat/build/MeetingAdvisorMonterey.icns"
 app=$compat/dist/MeetingAdvisorMonterey.app
 "$venv/bin/python" "$compat/tools/check_bundle.py" "$app" \
     --report "$compat/dist/compatibility-report.json"
-identity=${MONTEREY_SIGNING_IDENTITY:-MeetingAdvisor Self-Signed}
+identity=${MONTEREY_SIGNING_IDENTITY:-${MACOS_SIGNING_IDENTITY:-MeetingAdvisor Self-Signed}}
 if security find-identity -p codesigning 2>/dev/null | grep -Fq "\"$identity\""; then
     codesign --force --deep --sign "$identity" "$app"
+elif [ "$require_signing" -eq 1 ]; then
+    echo "error: required signing identity unavailable: $identity" >&2
+    exit 1
 else
     echo 'No configured signing identity; using ad-hoc signature.' >&2
     codesign --force --deep --sign - "$app"
 fi
 codesign --verify --deep --strict "$app"
 codesign -dvv "$app" >"$compat/dist/signature.txt" 2>&1
+if [ "$require_signing" -eq 1 ] && ! grep -q '^Authority=' "$compat/dist/signature.txt"; then
+    echo 'error: refusing ad-hoc signature for release' >&2
+    exit 1
+fi
 "$venv/bin/python" "$compat/tools/smoke_bundle.py" "$app" \
     --report "$compat/dist/host-smoke-report.json"
 # COLLECT is an intermediate duplicate of the self-contained .app.
 rm -rf "$compat/dist/MeetingAdvisorMonterey"
 revision=$("$venv/bin/python" -c 'from monterey_client.paths import REVISION; print(REVISION)')
 archive=$compat/dist/MeetingAdvisorMonterey-macos-arm64-v$version-r$revision.zip
+if [ "$release" -eq 1 ]; then
+    archive=$compat/dist/MeetingAdvisorMonterey-macos-arm64-v$version.zip
+fi
 rm -f "$archive"
 ditto -c -k --keepParent "$app" "$archive"
 cp "$compat/build/build-info.json" "$compat/dist/build-info.json"

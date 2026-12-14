@@ -17,7 +17,7 @@ r2 补充主 App 内的麦克风权限申请与状态检测。「请求授权」
 ## 隔离边界
 
 - 构建：独立虚拟环境、依赖锁定、入口、helper、构建中间文件和产物，全部放在本目录下。构建不得写入 `gui/.venv`、`gui/build`、`gui/dist` 或共享源码中的生成文件。
-- 依赖：兼容版单独固定 Python、PySide6 与打包工具版本；现有 `gui/pyproject.toml`、正式版构建脚本和发布 workflow 保持原有路径。
+- 依赖：兼容版单独固定 Python、PySide6 与打包工具版本；现有 `gui/pyproject.toml`、正式版构建脚本保持原有路径；发布 workflow 同时构建两个 macOS 包及 Windows 包。
 - 业务：复用 `gui` 和 `recorder` 的登录、会话、配置及上传逻辑，避免复制完整客户端。新增兼容后端通过兼容入口接入；公共接口确需修改时，单独划分任务并验证现有路径。
 - 采集：Monterey 的虚拟音频设备后端、截图与静音识别适配置于本目录。现有 SCK 与静音 helper 保留；正式版不加载兼容后端。
 - 分发：兼容包使用明确区分的产物名；更新选择必须区分兼容版和正式版。独立更新入口就绪前，兼容测试包不自动安装正式版更新。
@@ -40,11 +40,12 @@ r2 补充主 App 内的麦克风权限申请与状态检测。「请求授权」
 ./monterey/check.sh
 ```
 
-`build.sh` 生成独立 helper、元数据、图标与软件包；扫描所有原生二进制的 arm64 架构、最低系统要求、包外动态库依赖和本次 VM 缺失的 libc++ 强依赖符号；签名后自动运行实际冻结包的本机冒烟，通过后才生成 zip。可用时使用本机 `MeetingAdvisor Self-Signed` 身份签名，也可用 `MONTEREY_SIGNING_IDENTITY` 指定身份；缺少身份时使用 ad-hoc，并在构建日志说明。
+`build.sh` 生成独立 helper、元数据、图标与软件包；扫描所有原生二进制的 arm64 架构、最低系统要求、包外动态库依赖和本次 VM 缺失的 libc++ 强依赖符号；签名后自动运行实际冻结包的本机冒烟，通过后才生成 zip。可用时使用本机 `MeetingAdvisor Self-Signed` 身份签名，也可用 `MONTEREY_SIGNING_IDENTITY` 指定身份；本地测试缺少身份时使用 ad-hoc，并在构建日志说明；`--require-signing` 或 `--release` 模式下缺少身份直接失败。
 
 产物位于 `monterey/dist/`：
 
-- `MeetingAdvisorMonterey.app` 与 `MeetingAdvisorMonterey-macos-arm64-v<version>-r<revision>.zip`（当前 r2）。
+- 正式发版使用 `./monterey/build.sh --release`，必须使用稳定身份签名；生成 `MeetingAdvisorMonterey-macos-arm64-v<version>.zip`，与标准 macOS/Windows 共用 `gui/pyproject.toml` 版本、源码提交和 `gui-vX.Y.Z` Release。缺任何一个包则不发布。
+- 本地测试构建：`MeetingAdvisorMonterey.app` 与 `MeetingAdvisorMonterey-macos-arm64-v<version>-r<revision>.zip`（当前 r2）。
 - `compatibility-report.json`：逐个原生组件检查结果。
 - `build-info.json`：源代码提交、工作区状态、解释器和依赖版本。
 - `host-smoke-report.json`：冻结包的本机窗口、原生 helper 和音频转换检查。

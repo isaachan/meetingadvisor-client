@@ -85,6 +85,9 @@ iconutil -c icns "$iconset" -o "$gui/build/MeetingAdvisor.icns"
     "$gui/launcher.py"
 
 app=$gui/dist/macos/MeetingAdvisor.app
+for key in CFBundleShortVersionString CFBundleVersion; do
+    /usr/libexec/PlistBuddy -c "Set :$key $version" "$app/Contents/Info.plist"
+done
 /usr/libexec/PlistBuddy -c 'Delete :LSMinimumSystemVersion' "$app/Contents/Info.plist" 2>/dev/null || true
 /usr/libexec/PlistBuddy -c 'Add :LSMinimumSystemVersion string 15.0' "$app/Contents/Info.plist"
 # The app opens the microphone in-process (sounddevice); without the usage

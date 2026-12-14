@@ -1,5 +1,7 @@
 # 待办
 
+- [x] **T63 · 三包同步构建与发布**：见 [实施计划](docs/plans/2026-12-14-three-package-release.md)。Windows、标准 macOS、Monterey 从同一提交与 GUI 版本构建；完善兼容版 CI、强制签名、三资产清单守卫及同步发版规则。
+
 - [x] **T62 · 修复 macOS 说话时绿色电平遮盖麦克风导致状态未知**（2026-12-14）：见 [实施与验证](docs/plans/2026-12-14-macos-mic-green-level.md)。已观察实际绿色覆盖并用合成图复现；识别定位区域内的绿色前景，保留静音/未知关流。新增 3 项回归、扩展 Monterey 原生样例；recorder 74、GUI 211、Monterey 40 项及三模块 ruff/pyright 通过。候选 `9dbf219` 已装入 macOS 15 VM，用户确认绿色覆盖、静音/开麦与本机字幕复测无问题。
 
 - [x] **T59 · 正式版 macOS 15/26 构建兼容性**（2026-12-14）：见 [实施计划](docs/plans/2026-12-14-macos15-compatibility.md)。独立 Python 3.11 构建环境固定兼容依赖，两个 helper 显式指定 macOS 15.0，新增整包检查与离线冻结包冒烟；42 个原生文件检查及 macOS 26 本机冒烟通过。GUI 211 项、recorder 62 项及两模块 ruff/pyright 通过。实际 macOS 15 与会议验收按 T61 单独执行。

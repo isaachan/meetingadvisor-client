@@ -56,33 +56,7 @@ jobs:
   quality:
     needs: check
     if: needs.check.outputs.changed == 'true'
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        module: [recorder, gui]
-    defaults:
-      run:
-        working-directory: ${{ matrix.module }}
-    env:
-      QT_QPA_PLATFORM: offscreen
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-          cache: pip
-          cache-dependency-path: ${{ matrix.module }}/pyproject.toml
-      - run: python -m pip install -e '.[dev]'
-      - if: matrix.module == 'gui'
-        run: python -m pip install -e ../recorder
-      - if: matrix.module == 'gui'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3
-      - run: ruff check src tests
-      - run: pyright
-      - run: python -m unittest discover -s tests -v
+    uses: ./.github/workflows/quality.yml
 
   build:
     needs: [check, quality]
@@ -160,12 +134,16 @@ jobs:
         run: |
           mv "gui/dist/macos/MeetingAdvisor-macos-arm64.zip" \
             "gui/dist/macos/MeetingAdvisor-macos-arm64-v${{ needs.check.outputs.version }}.zip"
+      - name: Build signed Monterey app
+        if: runner.os == 'macOS'
+        run: ./monterey/build.sh --release
       - uses: actions/upload-artifact@v4
         with:
           name: MeetingAdvisor-${{ runner.os }}
           path: |
             gui/dist/windows/MeetingAdvisor/*.exe
             gui/dist/macos/*.zip
+            monterey/dist/MeetingAdvisorMonterey-macos-arm64-v${{ needs.check.outputs.version }}.zip
           if-no-files-found: error
       - name: Clean up macOS signing certificate
         if: always() && runner.os == 'macOS'
@@ -190,51 +168,7 @@ jobs:
         env:
           VERSION: ${{ needs.check.outputs.version }}
           REPOSITORY: ${{ github.repository }}
-        run: |
-          python3 - <<'PY'
-          import hashlib, json, os
-          from datetime import datetime, timezone
-          from pathlib import Path
-
-          version = os.environ["VERSION"]
-          repo = os.environ["REPOSITORY"]
-          tag = f"gui-v{version}"
-          assets = {}
-          for path in sorted(Path("dist").rglob("*")):
-              if not path.is_file() or path.suffix not in (".exe", ".zip"):
-                  continue
-              name = path.name
-              if "macos-arm64" in name:
-                  key = "macos-arm64"
-              elif "windows-x64" in name:
-                  key = "windows-x64"
-              else:
-                  raise SystemExit(f"unrecognized artifact: {name}")
-              digest = hashlib.sha256()
-              size = 0
-              with path.open("rb") as handle:
-                  for chunk in iter(lambda: handle.read(1 << 20), b""):
-                      digest.update(chunk)
-                      size += len(chunk)
-              assets[key] = {
-                  "name": name,
-                  "url": f"https://github.com/{repo}/releases/download/{tag}/{name}",
-                  "sha256": digest.hexdigest(),
-                  "size": size,
-              }
-          missing = {"macos-arm64", "windows-x64"} - assets.keys()
-          if missing:
-              raise SystemExit(f"missing artifacts: {sorted(missing)}")
-          manifest = {
-              "version": version,
-              "notes_url": f"https://github.com/{repo}/releases/tag/{tag}",
-              "published_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
-              "assets": assets,
-          }
-          Path("dist/latest.json").write_text(
-              json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-          print(json.dumps(manifest, ensure_ascii=False, indent=2))
-          PY
+        run: python3 gui/tools/release_manifest.py dist "$VERSION" "$REPOSITORY"
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}

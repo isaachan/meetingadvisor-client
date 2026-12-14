@@ -5,12 +5,16 @@ on:
     paths:
       - "gui/**"
       - "recorder/**"
+      - "monterey/**"
       - ".github/workflows/quality.yml"
   pull_request:
     paths:
       - "gui/**"
       - "recorder/**"
+      - "monterey/**"
       - ".github/workflows/quality.yml"
+
+  workflow_call:
 
 permissions:
   contents: read
@@ -40,7 +44,30 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3
-      - run: ruff check src tests
+      - run: ruff check .
       - run: pyright
       - run: coverage run -m unittest discover -s tests -v
       - run: coverage report --show-missing
+
+  monterey:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: monterey/requirements.lock
+      - name: Prepare locked compatibility environment
+        run: |
+          python -m venv monterey/.venv
+          monterey/.venv/bin/python -m pip install -r monterey/requirements.lock
+          monterey/.venv/bin/python - <<'PY'
+          from pathlib import Path
+          import site
+          root = Path.cwd()
+          Path(site.getsitepackages()[0], 'meetingadvisor_sources.pth').write_text(
+              '\n'.join(str(root / path) for path in ['gui/src', 'recorder/src', 'monterey/src']) + '\n')
+          PY
+      - name: Check all modules and Monterey native helpers
+        run: ./monterey/check.sh

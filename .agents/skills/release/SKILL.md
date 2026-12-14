@@ -1,6 +1,6 @@
 ---
 name: release
-description: Use when the user asks to 发布客户端 / 发 gui 版 / 发版 / 发布 0.1.x / release GUI. Bumps gui/pyproject.toml, writes release-notes/gui-vX.Y.Z.md, runs all recorder+gui checks, pushes to trigger the GitHub Actions "GUI release" workflow, and verifies artifacts, release notes body, latest.json and the macOS signature. Does not deploy server, change GUI_MIN_SUPPORTED, edit published releases, or write the release into TODO.md.
+description: Use when the user asks to 发布客户端 / 发 gui 版 / 发版 / 发布 0.1.x / release GUI. Bumps gui/pyproject.toml, writes release-notes/gui-vX.Y.Z.md, runs all recorder+gui+monterey checks, pushes to trigger the GitHub Actions "GUI release" workflow, and verifies artifacts, release notes body, latest.json and the macOS signature. Does not deploy server, change GUI_MIN_SUPPORTED, edit published releases, or write the release into TODO.md.
 ---
 
 # 客户端发版（release）
@@ -9,10 +9,10 @@ description: Use when the user asks to 发布客户端 / 发 gui 版 / 发版 / 
 
 把 `gui` 的新版本正式发布到 `isaachan/meetingadvisor-client`：
 
-- 版本唯一来源是 `gui/pyproject.toml`；
+- 版本唯一来源是 `gui/pyproject.toml`；任何改动交付时三个包从同一提交一起 bump、一起发版，不独立发布；
 - 版本说明唯一来源是 `release-notes/gui-vX.Y.Z.md`，workflow 用它作为 GitHub release body；
-- push 到 `main` 且 `gui/pyproject.toml` 变化时，GitHub Actions `GUI release` 先跑 `quality` 门槛，再构建 Windows/macOS 并创建 `gui-vX.Y.Z` release；
-- 产物包含 `MeetingAdvisor-windows-x64-vX.Y.Z.exe`、`MeetingAdvisor-macos-arm64-vX.Y.Z.zip` 和 `latest.json`；
+- push 到 `main` 且 `gui/pyproject.toml` 变化时，GitHub Actions `GUI release` 先跑 `quality` 门槛，再构建 Windows、标准 macOS、Monterey 三个包并创建 `gui-vX.Y.Z` release；
+- 产物包含 `MeetingAdvisor-windows-x64-vX.Y.Z.exe`、`MeetingAdvisor-macos-arm64-vX.Y.Z.zip`、`MeetingAdvisorMonterey-macos-arm64-vX.Y.Z.zip` 和 `latest.json`；
 - `latest.json` 只含 `version`/`assets`/`notes_url`，**不含 `min_supported`**。
 
 明确不做：
@@ -84,11 +84,11 @@ git log --no-merges --pretty=format:'%h%x09%s' "$RANGE"
 mkdir -p release-notes
 ```
 
-按 `release-notes/TEMPLATE.md` 创建 `release-notes/gui-v$NEW.md`，至少包含：版本/commit/上一版本/时间、组件版本矩阵、变更分组、升级与迁移、已知问题、验证。写完把摘要给用户确认，再进入提交。
+按 `release-notes/TEMPLATE.md` 创建 `release-notes/gui-v$NEW.md`，至少包含：版本/commit/上一版本/时间、组件版本矩阵、变更分组、升级与迁移、已知问题、验证。写完向用户展示摘要；用户已明确授权目标版本发版时继续提交，否则在发布前取得授权。
 
 ### 4. bump 版本并提交
 
-编辑 `gui/pyproject.toml` 的 `[project] version`，只提交版本说明和版本 bump：
+编辑 `gui/pyproject.toml` 的 `[project] version`，提交版本说明和版本 bump；先运行 AGENTS.md 要求的三模块检查，再提交：
 
 ```bash
 cd "$ROOT"
@@ -102,7 +102,7 @@ git commit -m "chore(release): gui $NEW"
 
 ### 5. 跑全量测试（在最终提交上）
 
-优先使用仓库根 `.venv`；若在 `gui/.venv` 则替换路径。
+优先使用仓库根 `.venv`；若在 `gui/.venv` 则替换路径。Monterey 使用独立 CPython 3.11 环境和锁定依赖（先创建 `monterey/.venv`，安装 `monterey/requirements.lock`），`check.sh` 覆盖三个模块及原生 helper。
 
 ```bash
 ROOT=$(git rev-parse --show-toplevel)
@@ -112,11 +112,12 @@ for m in recorder gui; do
   echo "== $m =="
   (
     cd "$ROOT/$m"
-    "$VENV/bin/ruff" check src tests
+    "$VENV/bin/ruff" check .
     "$VENV/bin/pyright" --pythonpath "$VENV/bin/python"
     QT_QPA_PLATFORM=offscreen "$VENV/bin/python" -m unittest discover -s tests -v
   ) || exit 1
 done
+./monterey/check.sh
 ```
 
 规则：任何一项失败都停止，修复后重新提交并重跑，保证被测的树就是被 push/被 tag 的树。不要以“CI 会跑”为由跳过。
@@ -164,7 +165,7 @@ import json
 d = json.load(open('/tmp/latest.json'))
 assert d['version'] == '$NEW', d['version']
 assert 'min_supported' not in d
-assert set(d['assets']) == {'macos-arm64', 'windows-x64'}
+assert set(d['assets']) == {'macos-arm64', 'windows-x64', 'macos-monterey-arm64'}
 print('latest.json ok')
 PY
 ```
@@ -183,7 +184,7 @@ git rev-parse HEAD
 gh api repos/isaachan/meetingadvisor-client/git/ref/tags/gui-v$NEW --jq .object.sha
 ```
 
-macOS 产物要检查签名和 sha256（下载前先清理同名旧文件或加 `--clobber`）：
+两个 macOS 产物都要检查签名和 sha256（下载前先清理同名旧文件或加 `--clobber`）：
 
 ```bash
 rm -rf /tmp/ma-release && mkdir -p /tmp/ma-release && rm -f /tmp/latest.json
@@ -200,11 +201,13 @@ codesign -dv --verbose=2 MeetingAdvisor.app 2>&1 | grep -E 'Identifier|Authority
 curl -sL https://github.com/isaachan/meetingadvisor-client/releases/latest/download/latest.json | head -5
 ```
 
-期望 `Authority=MeetingAdvisor Self-Signed`（或实际配置的 Developer ID）。`CFBundleShortVersionString` 可能是模板默认值，以 release tag 和 `latest.json` 为准。
+标准包和 Monterey 包（`MeetingAdvisorMonterey-macos-arm64-v$NEW.zip`）分别下载并解包到不同目录；逐一比对清单 sha256/size，验证深度严格签名、Bundle ID、`CFBundleShortVersionString` 与 `CFBundleVersion` 等于 `$NEW`，最低系统分别为 15.0 / 12.3，运行对应 check_bundle 和 smoke_bundle 工具。期望 `Authority=MeetingAdvisor Self-Signed`（或实际配置的 Developer ID），不接受 ad-hoc。
+
+发布前清单生成器 `gui/tools/release_manifest.py` 必须确认恰好三个正确版本的包，资产键为 `windows-x64`、`macos-arm64`、`macos-monterey-arm64`；不得用子串匹配。Monterey 正式构建用 `./monterey/build.sh --release`，自动要求签名；rN 仅留作本地测试修订。Monterey 仍手动覆盖安装，不接入标准版自动更新。
 
 ### 9. 收尾
 
-只确认 GitHub 已正确发布：资产齐全、`latest.json` 正确、release body 等于 `release-notes/gui-vX.Y.Z.md`、tag 指向预期 commit、macOS 签名通过。**不要**在本流程里改 `TODO.md` 或追加发版记录。
+只确认 GitHub 已正确发布：三个包和清单齐全、`latest.json` 正确、release body 等于 `release-notes/gui-vX.Y.Z.md`、tag 指向预期 commit、两个 macOS 签名通过。**不要**在本流程里改 `TODO.md` 或追加发版记录。
 
 ## 失败处理
 

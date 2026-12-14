@@ -19,6 +19,10 @@
 ## 发布
 
 - 版本号在 `gui/pyproject.toml`；push 到 `main` 且该文件变化时触发 `GUI release`。
+- 做任何改动，交付时都必须 Windows、标准 macOS（15+）、Monterey（12.3–12.x）三个包一起发版、一起 bump 版本号；即使某个平台代码未变，也必须从同一提交重新构建，不允许单独发布或独立版本线。
+- 三个包共用 `gui/pyproject.toml` 的 GUI 版本和同一个 `gui-vX.Y.Z` Release；构建、检查和签名全部通过后才发布，缺任一包则整体失败。Monterey 的 rN 仅用于本地测试构建修订，正式资产文件名使用同一 X.Y.Z。
+- 正式资产固定为 `MeetingAdvisor-windows-x64-vX.Y.Z.exe`、`MeetingAdvisor-macos-arm64-vX.Y.Z.zip`、`MeetingAdvisorMonterey-macos-arm64-vX.Y.Z.zip`。清单资产键分别为 `windows-x64`、`macos-arm64`、`macos-monterey-arm64`，不得互相覆盖。
+- Monterey 保持独立 App/Bundle ID/数据目录，当前使用手动兼容包更新；不得开启标准版自动更新。两个 macOS 正式包都必须使用稳定身份签名，缺证书时失败，不得回退 ad-hoc。
 - 已发布的 `gui-v*` tag/release 不删不改；要修问题就发新版本。
 - `latest.json` 只承载 `version`/`assets`/`notes_url`；**不写 `min_supported`**。
 - 强制升级由 server 的 `GUI_MIN_SUPPORTED` 决定；本仓不维护最低版本策略。

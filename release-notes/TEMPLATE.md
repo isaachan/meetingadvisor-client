@@ -10,7 +10,7 @@
 | 模块 | 版本 | 本次是否变更 |
 |---|---|---|
 | recorder | <version> | 否 |
-| gui | X.Y.Z | 是 |
+| gui（Windows / 标准 macOS / Monterey） | X.Y.Z（统一） | 是 |
 
 ## 变更
 
@@ -40,7 +40,7 @@
 
 ## 验证
 
-- 本地测试：`recorder` / `gui` 的 ruff、pyright、unittest 结果。
+- 本地测试：`recorder` / `gui` / `monterey` 的 ruff、pyright、unittest 结果。
 - CI：`GUI release`（含 `quality` 门槛）结果。
-- 产物：sha256 校验、macOS `codesign --verify --deep --strict` 结论。
+- 产物：sha256 校验、两个 macOS `codesign --verify --deep --strict` 结论。
 - e2e：如运行则写结论，否则写“未运行”。

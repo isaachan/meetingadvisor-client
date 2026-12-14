@@ -71,6 +71,16 @@ powershell -ExecutionPolicy Bypass -File .\gui\windows\build.ps1
 
 主窗口关窗始终保持连接状态并在后台运行；通过 Dock/托盘「退出」或 Cmd+Q 才停止连接并退出。
 
+## 三包同步发布
+
+任何改动交付时，Windows、标准 macOS（15+）、Monterey（12.3–12.x）均从同一提交构建，统一 bump `gui/pyproject.toml`，发布到同一 `gui-vX.Y.Z` Release。`GUI release` 等待三个模块检查及三个包构建成功，缺包、重包或错版本不发布。
+
+- `MeetingAdvisor-windows-x64-vX.Y.Z.exe`：Windows x64。
+- `MeetingAdvisor-macos-arm64-vX.Y.Z.zip`：标准 macOS arm64，继续使用自动更新资产键 `macos-arm64`。
+- `MeetingAdvisorMonterey-macos-arm64-vX.Y.Z.zip`：Monterey arm64，清单键 `macos-monterey-arm64`；独立 App 与数据目录，需安装 BlackHole 并完成音频路由准备，仍通过手动覆盖安装更新，详见 [兼容版说明](../monterey/README.md)。
+
+两个 macOS 包都要求稳定身份签名；本流程不调整服务端最低版本策略。macOS 13/14 尚未单独验收。
+
 ## 升级
 
 - **检查更新**：检查期间菜单显示「正在检查更新…」，完成后恢复；检查结果、更新失败或任务忙碌使用独立提示。更新流程不修改连接圆圈、托盘连接状态或已有的连接错误。

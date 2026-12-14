@@ -1,7 +1,7 @@
 # 待办
 
 - [x] **T55 · Monterey 主 App 麦克风授权与准备检查**（2026-12-14 完成）：见 [T49 计划](docs/plans/2026-12-13-macos-monterey-support.md)。由主 App 内加载的 AVFoundation 兼容库主动申请与查询麦克风权限；准备向导显示未请求/等待/拒绝/已授权，缺少授权禁止采集；兼容修订号升为 r2；40 项兼容版、204 项 GUI、62 项 recorder 测试和三模块 ruff/pyright 通过。
-- [ ] **T56 · 构建并更新 VM 的 Monterey r2**：306 项测试、三模块 ruff/pyright、116 个原生文件扫描及冻结包检查通过；r2 已通过临时 HTTP 服务安装至 UTM 12.6.1，旧 App 已备份，配置/凭据校验保持一致，正常启动保留登录。VM 原生麦克风查询返回尚未请求；等待用户完成向导授权交互后收尾。
+- [x] **T56 · 构建并更新 VM 的 Monterey r2**（2026-12-14 完成）：306 项测试、三模块 ruff/pyright、116 个原生文件扫描及冻结包检查通过；r2 已通过临时 HTTP 服务安装至 UTM 12.6.1，旧 App 已备份，配置/凭据校验保持一致，正常启动保留登录。VM 原生麦克风查询正确返回尚未请求；用户点击允许后，已从 VM 实际向导确认屏幕录制、辅助功能、麦克风全部显示已授权。真实音频与飞书路由仍按 T49 单独验收。
 
 - [x] **T54 · Monterey VM 安装与启动验收记录**（2026-12-14 完成）：已在 UTM macOS 12.6.1（21G217，arm64）安装 T53 实际 zip 至 `/Applications/MeetingAdvisorMonterey.app`，SHA-256、深度严格签名检查及冻结包冒烟通过，正常启动显示登录窗口；Qt/PortAudio/helper/16 kHz 重采样可运行，原缺失符号错误未再出现。登录与真实会议采集仍单独验收。见 [T49 实施计划](docs/plans/2026-12-13-macos-monterey-support.md)。
 

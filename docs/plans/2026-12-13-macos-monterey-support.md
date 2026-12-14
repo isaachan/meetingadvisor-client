@@ -127,4 +127,4 @@
 
 T55 检查结果：40 项兼容版（含原生库在当前进程加载、异步授权 UI、拒绝/撤销/未知状态阻断）、204 项 GUI 与 62 项 recorder 回归全部通过；三模块 ruff 与 pyright 通过。主 App、原生库与构建均在 `monterey/` 内，未修改正式版业务源码。
 
-T56 安装记录：从干净提交 `22bead71dbb6752d2934c13816814d95c60258c2` 构建 0.1.10-r2，zip SHA-256 为 `06a7730d9be462fe14a7926ae2c30b96c4b854790f5155bcd9cb9db51e50e0eb`。116 个原生文件扫描、签名及解压后的实际冻结包冒烟通过。通过 VM 网桥临时 HTTP 服务传入 UTM 12.6.1（21G217，arm64），备份旧版至 `~/Downloads/MeetingAdvisorMonterey-validation/backups/` 后替换；替换前后配置/凭据校验一致，VM 冒烟输出 `R2_VM_SMOKE_OK CONFIG_PRESERVED`，正常启动保留已登录状态。新原生库正确报告麦克风 `not_determined`（尚未请求），启动与冒烟未弹出授权请求；向导内的系统授权交互待用户完成。临时 HTTP 服务已关闭。
+T56 安装记录：从干净提交 `22bead71dbb6752d2934c13816814d95c60258c2` 构建 0.1.10-r2，zip SHA-256 为 `06a7730d9be462fe14a7926ae2c30b96c4b854790f5155bcd9cb9db51e50e0eb`。116 个原生文件扫描、签名及解压后的实际冻结包冒烟通过。通过 VM 网桥临时 HTTP 服务传入 UTM 12.6.1（21G217，arm64），备份旧版至 `~/Downloads/MeetingAdvisorMonterey-validation/backups/` 后替换；替换前后配置/凭据校验一致，VM 冒烟输出 `R2_VM_SMOKE_OK CONFIG_PRESERVED`，正常启动保留已登录状态。新原生库正确报告麦克风 `not_determined`（尚未请求），启动与冒烟未弹出授权请求；用户在系统弹窗点击允许后，已直接读取 VM 实际向导确认屏幕录制、辅助功能、麦克风均显示「已授权」，完成授权交互验收。向导中的飞书路由确认框仍未勾选，实际飞书输出与会议采集尚未验收。临时 HTTP 服务已关闭。

@@ -77,13 +77,18 @@ class UIAndControllerTests(unittest.TestCase):
     def setUp(self):
         self.store = config.MemoryConfigStore()
         self.store.values.update(settings())
-        self.controller = MontereyController(self.store, inventory=lambda **_kw: inventory())
+        self.microphone = Mock()
+        self.microphone.status.return_value = 'granted'
+        self.microphone.request.return_value = 'granted'
+        self.controller = MontereyController(self.store, inventory=lambda **_kw: inventory(),
+                                             microphone=self.microphone)
         self.controller.run_async = lambda _work: None
         self.window = MontereyWindow(self.controller)
         self.addCleanup(self.cleanup_window)
 
     def cleanup_window(self):
         self.window._prepare_exit()
+        self.window.preparation._permission_timer.stop()
         for timer in [self.window._login_timer, self.window._session_timer,
                       self.window._stats_timer, self.window._quit_timer,
                       self.window._update_timer, self.window.tray._retry_timer]:
@@ -134,6 +139,47 @@ class UIAndControllerTests(unittest.TestCase):
             self.controller.do_start_capture({'phase': 'running', 'recorder_command_args': {'session': 's'}})
         self.assertIsNone(self.controller.job)
         self.assertIn('确认音频路由', errors[0]['error'])
+
+    def test_pending_microphone_request_updates_asynchronously_and_blocks_finish(self):
+        dialog = self.window.preparation
+        self.microphone.status.return_value = 'not_determined'
+        self.microphone.request.return_value = 'not_determined'
+        dialog._loaded(inventory())
+        self.assertIn('尚未请求', dialog.status.text())
+        self.assertFalse(dialog.save.isEnabled())
+        # The worker is not needed to simulate the separately arriving TCC reply.
+        with patch('monterey_client.preparation.threading.Thread'):
+            dialog.inspect(request_permissions=True)
+        self.microphone.request.assert_called_once()
+        dialog._loaded(inventory())
+        self.assertTrue(dialog._permission_timer.isActive())
+        self.assertIn('等待系统授权', dialog.status.text())
+        self.assertFalse(dialog.permissions.isEnabled())
+        self.microphone.status.return_value = 'granted'
+        dialog._poll_microphone()
+        self.assertFalse(dialog._permission_timer.isActive())
+        self.assertTrue(dialog.save.isEnabled())
+        self.assertTrue(dialog.permissions.isEnabled())
+        self.assertIn('麦克风：已授权', dialog.status.text())
+
+    def test_denied_and_revoked_permissions_cannot_save_preparation(self):
+        dialog = self.window.preparation
+        for state in ['denied', 'restricted', 'unavailable']:
+            with self.subTest(state=state):
+                self.microphone.status.return_value = state
+                dialog._loaded(inventory())
+                dialog.confirmed.setChecked(True)
+                self.store.set('monterey_route_confirmed', 'false')
+                dialog.accept_selection()
+                self.assertFalse(dialog.save.isEnabled())
+                self.assertEqual(self.store.get('monterey_route_confirmed'), 'false')
+                self.assertIn('麦克风', dialog.status.text())
+        self.microphone.status.return_value = 'granted'
+        dialog._loaded(inventory())
+        dialog.confirmed.setChecked(True)
+        self.microphone.status.return_value = 'denied'
+        dialog.accept_selection()
+        self.assertEqual(self.store.get('monterey_route_confirmed'), 'false')
 
     def test_setting_autostart_does_not_call_standard_registration(self):
         self.controller.do_save_server = Mock()

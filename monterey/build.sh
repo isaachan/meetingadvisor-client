@@ -61,7 +61,8 @@ codesign -dvv "$app" >"$compat/dist/signature.txt" 2>&1
     --report "$compat/dist/host-smoke-report.json"
 # COLLECT is an intermediate duplicate of the self-contained .app.
 rm -rf "$compat/dist/MeetingAdvisorMonterey"
-archive=$compat/dist/MeetingAdvisorMonterey-macos-arm64-v$version-r1.zip
+revision=$("$venv/bin/python" -c 'from monterey_client.paths import REVISION; print(REVISION)')
+archive=$compat/dist/MeetingAdvisorMonterey-macos-arm64-v$version-r$revision.zip
 rm -f "$archive"
 ditto -c -k --keepParent "$app" "$archive"
 cp "$compat/build/build-info.json" "$compat/dist/build-info.json"

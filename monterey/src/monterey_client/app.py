@@ -22,6 +22,7 @@ from . import startup
 from .devices import NativeInventory, PreparationError, selection, validate_route
 from .loopback import VirtualLoopbackSource
 from .paths import REVISION, data_root, helper_path
+from .permissions import MicrophonePermission
 from .preparation import PreparationDialog
 
 LOG = logging.getLogger(__name__)
@@ -99,8 +100,9 @@ def make_job_factory(store, inventory):
 class MontereyController(Controller):
     preparation_required = Signal(str)
 
-    def __init__(self, store, *, inventory=None, **kwargs):
-        self.inventory = inventory or NativeInventory()
+    def __init__(self, store, *, inventory=None, microphone=None, **kwargs):
+        self.microphone = microphone or MicrophonePermission()
+        self.inventory = inventory or NativeInventory(microphone=self.microphone)
         kwargs.setdefault('job_factory', make_job_factory(store, self.inventory))
         kwargs.setdefault('capture_out_root', data_root() / 'recorder/audio')
         super().__init__(store, **kwargs)
@@ -129,7 +131,8 @@ class MontereyWindow(MainWindow):
         self._update_timer.stop()
         self._last_preparation_error = None
         self._required_notice = None
-        self.preparation = PreparationDialog(controller.store, controller.inventory, self)
+        self.preparation = PreparationDialog(controller.store, controller.inventory, self,
+                                             microphone=controller.microphone)
         self.preparation.prepared.connect(self._prepared)
         action = self.tray.menu.addAction('采集准备…')
         self.tray.menu.insertAction(self.tray.settings_action, action)
@@ -253,6 +256,7 @@ def run(*, smoke_report=None):
         assert len(pcm) // 4 == 16000, 'Packaged resampler failed'
         assert Path(certifi.where()).is_file(), 'Packaged CA bundle missing'
         native = NativeInventory()()
+        assert native['permissions']['microphone'] != 'unavailable', 'Microphone permission library failed'
         mute = subprocess.check_output([str(helper_path('monterey_mute')), '--check-decision',
                                         'true', 'false'], text=True, timeout=5).strip()
         assert mute == 'true', 'Packaged mute helper failed'
@@ -263,6 +267,7 @@ def run(*, smoke_report=None):
             'automatic_update_timer_active': window._update_timer.isActive(),
             'resampled_frames': len(pcm) // 4, 'ca_bundle_present': True,
             'native_inventory_devices': len(native['devices']), 'mute_fixture': mute,
+            'microphone_permission': native['permissions']['microphone'],
             'portaudio_version': sd.get_portaudio_version()[1],
         }, ensure_ascii=False, indent=2))
         window._prepare_exit()

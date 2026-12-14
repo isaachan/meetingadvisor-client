@@ -5,7 +5,7 @@ import sys
 
 BUNDLE_ID = 'com.nioint.meetingadvisor.monterey'
 APP_NAME = 'MeetingAdvisorMonterey'
-REVISION = 1
+REVISION = 2
 
 
 def data_root() -> Path:

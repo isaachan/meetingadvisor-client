@@ -9,6 +9,8 @@ import subprocess
 import sys
 import tomllib
 
+from monterey_client.paths import REVISION
+
 ROOT = Path(__file__).resolve().parents[2]
 COMPAT = ROOT / 'monterey'
 
@@ -39,7 +41,7 @@ def prepare():
     python_license = Path(sys.base_prefix) / 'Resources/English.lproj/License.rtf'
     if python_license.is_file():
         shutil.copyfile(python_license, licenses / 'Python-License.rtf')
-    info = {'version': version, 'revision': 1, 'minimum_macos': '12.3', 'architecture': 'arm64',
+    info = {'version': version, 'revision': REVISION, 'minimum_macos': '12.3', 'architecture': 'arm64',
             'python': platform.python_version(), 'built_at': datetime.now(timezone.utc).isoformat(),
             'source_commit': subprocess.check_output(['git', '-C', str(ROOT), 'rev-parse', 'HEAD'], text=True).strip(),
             'source_dirty': bool(subprocess.check_output(['git', '-C', str(ROOT), 'status', '--porcelain'], text=True).strip()),

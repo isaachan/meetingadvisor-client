@@ -48,3 +48,11 @@ class DeviceTests(unittest.TestCase):
                     snapshot['permissions'][key] = False
                 with self.assertRaises(PreparationError):
                     validate_route(snapshot, chosen)
+
+    def test_microphone_permission_is_required_before_opening_any_audio_input(self):
+        for state in [None, 'not_determined', 'denied', 'restricted', 'unavailable']:
+            with self.subTest(state=state):
+                snapshot = inventory()
+                snapshot['permissions']['microphone'] = state
+                with self.assertRaisesRegex(PreparationError, '麦克风尚未授权'):
+                    validate_route(snapshot, settings())

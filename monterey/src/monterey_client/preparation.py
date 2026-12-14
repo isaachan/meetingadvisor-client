@@ -2,12 +2,13 @@
 import subprocess
 import threading
 
-from PySide6.QtCore import Signal, QUrl
+from PySide6.QtCore import Signal, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QHBoxLayout,
                                QLabel, QPushButton, QVBoxLayout)
 
 from .devices import CONFIRMED, OUTPUT_UID, VIRTUAL_UID, is_virtual, validate_route
+from .permissions import MicrophonePermission
 
 
 class PreparationDialog(QDialog):
@@ -15,11 +16,17 @@ class PreparationDialog(QDialog):
     inventory_failed = Signal(str)
     prepared = Signal()
 
-    def __init__(self, store, inventory, parent=None):
+    def __init__(self, store, inventory, parent=None, *, microphone=None):
         super().__init__(parent)
         self.store, self.inventory = store, inventory
+        self.microphone = microphone or MicrophonePermission()
         self.snapshot = None
         self._busy = False
+        self._microphone_pending = False
+        self._permission_timer = QTimer(self)
+        self._permission_timer.setInterval(300)
+        self._permission_timer.timeout.connect(self._poll_microphone)
+        self.finished.connect(self._permission_timer.stop)
         self.setWindowTitle('Monterey · 采集准备')
         self.setMinimumWidth(520)
         layout = QVBoxLayout(self)
@@ -29,7 +36,8 @@ class PreparationDialog(QDialog):
             '播放设备作为时钟源，其余设备按需开启漂移校正。\n'
             '3. 仅在飞书会议的扬声器设置中选择该多输出设备；系统默认输出保持原扬声器／耳机。'
             '飞书和系统的输入设备均使用真实麦克风。\n'
-            '4. 在「安全性与隐私」为本兼容版授权屏幕录制、辅助功能和麦克风。'
+            '4. 点击「请求授权」，在系统弹窗允许麦克风，并授权屏幕录制和辅助功能。'
+            '麦克风列表不能手动添加 App；已拒绝时点击「麦克风权限」修改。'
             '修改权限后，可能需要退出并重新打开兼容版。')
         instructions.setWordWrap(True)
         layout.addWidget(instructions)
@@ -38,6 +46,7 @@ class PreparationDialog(QDialog):
             ('安装 BlackHole', 'https://existential.audio/blackhole/'),
             ('音频 MIDI 设置', None),
             ('系统权限', 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'),
+            ('麦克风权限', 'x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone'),
         ]:
             button = QPushButton(title)
             if url:
@@ -79,6 +88,12 @@ class PreparationDialog(QDialog):
     def inspect(self, *, request_permissions=False):
         if self._busy:
             return
+        if request_permissions:
+            # This runs in the App's GUI thread, never in the inventory helper.
+            status = self.microphone.request()
+            self._microphone_pending = status == 'not_determined'
+        if self._microphone_pending:
+            self._permission_timer.start()
         self._busy = True
         self.refresh.setEnabled(False)
         self.permissions.setEnabled(False)
@@ -95,7 +110,35 @@ class PreparationDialog(QDialog):
     def _unlock(self):
         self._busy = False
         self.refresh.setEnabled(True)
-        self.permissions.setEnabled(True)
+        self.permissions.setEnabled(not self._microphone_pending)
+
+    def _poll_microphone(self):
+        status = self.microphone.status()
+        if status != 'not_determined':
+            self._microphone_pending = False
+            self._permission_timer.stop()
+        if self.snapshot is not None:
+            self.snapshot.setdefault('permissions', {})['microphone'] = status
+            self._update_status()
+
+    def _update_status(self):
+        if self.snapshot is None:
+            return
+        granted = self.snapshot.get('permissions', {})
+        microphone = granted.get('microphone', 'unavailable')
+        labels = {'granted': '已授权', 'not_determined': '尚未请求',
+                  'denied': '已拒绝，请点击「麦克风权限」允许本 App',
+                  'restricted': '受系统策略限制，请联系管理员',
+                  'unavailable': '无法检查，请重新安装 Monterey 兼容包'}
+        mic_label = ('等待系统授权，请在弹窗选择「允许」' if self._microphone_pending
+                     else labels.get(microphone, labels['unavailable']))
+        self.status.setText('屏幕录制：{}；辅助功能：{}；麦克风：{}。\n{}'.format(
+            '已授权' if granted.get('screen') else '待授权',
+            '已授权' if granted.get('accessibility') else '待授权', mic_label,
+            '选择设备并确认飞书扬声器设置后点击「完成」。' if microphone == 'granted'
+            else '麦克风尚未请求时，请点击「请求授权」。'))
+        self.permissions.setEnabled(not self._busy and not self._microphone_pending)
+        self.save.setEnabled(not self._busy and microphone == 'granted')
 
     def _loaded(self, snapshot):
         self._unlock()
@@ -119,11 +162,8 @@ class PreparationDialog(QDialog):
                 combo.setCurrentIndex(index)
             combo.blockSignals(False)
         self.confirmed.setChecked(bool(confirmed))
-        self.save.setEnabled(True)
-        granted = snapshot.get('permissions', {})
-        self.status.setText('屏幕录制：{}；辅助功能：{}。选择设备并确认飞书扬声器设置后点击「完成」。'.format(
-            '已授权' if granted.get('screen') else '待授权',
-            '已授权' if granted.get('accessibility') else '待授权'))
+        self.snapshot.setdefault('permissions', {})['microphone'] = self.microphone.status()
+        self._update_status()
 
     def _failed(self, message):
         self._unlock()
@@ -136,6 +176,7 @@ class PreparationDialog(QDialog):
         settings = {VIRTUAL_UID: self.virtual.currentData(), OUTPUT_UID: self.output.currentData(),
                     CONFIRMED: 'true' if self.confirmed.isChecked() else 'false'}
         try:
+            self.snapshot.setdefault('permissions', {})['microphone'] = self.microphone.status()
             validate_route(self.snapshot, settings)
             # Confirmation is written last, so a failed partial write cannot enable capture.
             self.store.set(CONFIRMED, 'false')
@@ -143,6 +184,7 @@ class PreparationDialog(QDialog):
             self.store.set(OUTPUT_UID, settings[OUTPUT_UID])
             self.store.set(CONFIRMED, 'true')
         except Exception as exc:
+            self._update_status()
             self.status.setText(str(exc))
             return
         self.prepared.emit()

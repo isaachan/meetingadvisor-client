@@ -4,6 +4,7 @@ import json
 import subprocess
 
 from .paths import helper_path
+from .permissions import MicrophonePermission
 
 VIRTUAL_UID = 'monterey_virtual_uid'
 OUTPUT_UID = 'monterey_output_uid'
@@ -15,6 +16,9 @@ class PreparationError(RuntimeError):
 
 
 class NativeInventory:
+    def __init__(self, *, microphone=None):
+        self.microphone = microphone or MicrophonePermission()
+
     def __call__(self, *, request_permissions=False):
         args = [str(helper_path('monterey_devices'))]
         if request_permissions:
@@ -25,6 +29,7 @@ class NativeInventory:
             value = json.loads(result.stdout)
             if not isinstance(value, dict) or not isinstance(value.get('devices'), list):
                 raise ValueError('invalid device inventory')
+            value.setdefault('permissions', {})['microphone'] = self.microphone.status()
             return value
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             raise PreparationError('无法检查音频设备，请重新打开兼容版后重试') from exc
@@ -74,4 +79,6 @@ def validate_route(snapshot, settings, *, permissions=True) -> Route:
         granted = snapshot.get('permissions', {})
         if not granted.get('screen') or not granted.get('accessibility'):
             raise PreparationError('请为兼容版授权「屏幕录制」和「辅助功能」，然后重新检测')
+        if granted.get('microphone') != 'granted':
+            raise PreparationError('麦克风尚未授权，请在「采集准备」点击「请求授权」；已拒绝时请到麦克风隐私设置中允许本 App')
     return Route(virtual, output, mic)

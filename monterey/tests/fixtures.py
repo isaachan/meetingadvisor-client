@@ -9,7 +9,7 @@ def inventory():
         {'id': 4, 'uid': 'multi', 'name': 'Meeting Output', 'inputs': 0,
          'outputs': 2, 'alive': True, 'subdevices': ['speakers', 'blackhole']},
     ], 'default_input': 'mic', 'default_output': 'speakers', 'system_output': 'speakers',
-        'permissions': {'screen': True, 'accessibility': True}}
+        'permissions': {'screen': True, 'accessibility': True, 'microphone': 'granted'}}
 
 
 def settings():

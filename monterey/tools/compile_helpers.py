@@ -26,6 +26,10 @@ def compile_all(output: Path) -> None:
                          (COMPAT / 'helpers/audio_devices.swift', 'monterey_devices')]:
         subprocess.run(['xcrun', 'swiftc', '-O', '-parse-as-library', '-target', TARGET,
                         str(source), '-o', str(output / name)], check=True)
+    subprocess.run(['xcrun', 'swiftc', '-O', '-emit-library', '-target', TARGET,
+                    str(COMPAT / 'helpers/microphone_permissions.swift'),
+                    '-Xlinker', '-install_name', '-Xlinker', '@rpath/libmonterey_permissions.dylib',
+                    '-o', str(output / 'libmonterey_permissions.dylib')], check=True)
 
 
 if __name__ == '__main__':

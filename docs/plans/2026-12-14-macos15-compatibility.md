@@ -51,4 +51,4 @@
 - 应用户要求，将 macOS 15 现场通过的 `9dbf219` 同一 zip 安装到宿主 laptop（macOS 26.6.2）。安装前再次核对 SHA-256 `375bd7fee73d085691aef24d4ec55dd80ff4054b4271f13a12db96cc3daee233`，确认 MeetingAdvisor 无运行进程；解包后及安装后严格深度签名通过。
 - 安装位置 `/Applications/MeetingAdvisor.app`。旧版保存在 `/Users/kai.han/Downloads/MeetingAdvisor-macos26-candidate-9dbf219-20261214-212222/MeetingAdvisor-before-candidate.app`，替换前后配置与凭据校验一致，未输出内容。
 - 对实际已安装 App 的离线冻结运行时检查通过：Python 3.11.15、Qt 6.9.3、PortAudio、CA 文件、SCK runtime 和静音判断。已正常启动并从 UI 确认灰圈主页，登录保留。宿主安装及运行时 JSON 报告保留在产物目录。
-- 已请用户在 laptop 上验证开会绿圈、双方字幕、说话绿色电平及两次静音/开麦；真实会议结果待反馈。未发布或 push。
+- 已请用户在 laptop 上验证开会绿圈、双方字幕、说话绿色电平及两次静音/开麦；2026-12-14 用户针对这些项目回复“都没有问题”。同一候选包在 macOS 15.8.3 VM 与 macOS 26.6.2 laptop 的本轮真实会议验收均通过，T61 完成。结论依据用户现场反馈；未额外收集音频或字幕内容，未将设备切换、休眠恢复等未执行场景记为通过。未发布或 push。

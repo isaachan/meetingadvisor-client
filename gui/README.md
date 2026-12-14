@@ -45,13 +45,17 @@ GUI 安装包通过 GitHub Releases 分发（仓库 public，下载无需登录�
 
 ### macOS（.app）
 
-在装有 Python 3.11+ 与 Xcode Command Line Tools（swiftc）的 Mac 上，从仓库任意位置运行：
+正式版 arm64 包以 macOS 15.0 为最低系统目标，同一包在 macOS 15 和 26 验收；macOS 12 使用独立的 [Monterey 兼容版](../monterey/README.md)。
+
+在装有 CPython 3.11 与 Xcode Command Line Tools（swiftc）的 Apple Silicon Mac 上，从仓库任意位置运行：
 
 ```sh
 sh gui/macos/build.sh
 ```
 
-脚本建立独立虚拟环境、预编译 Swift helper（SCK 采集 + 静音检测）并运行 PyInstaller。结果为 `gui/dist/macos/MeetingAdvisor.app`（onedir，架构跟随构建机），以及可直接分发的 `gui/dist/macos/MeetingAdvisor-macos-<arch>.zip`（ditto 压缩，保留可执行位）。也可在 GitHub Actions 中手动运行 `macOS GUI build` workflow，下载产物。
+脚本在 `gui/build/venv-macos/` 建立独立环境，使用 `gui/macos/requirements.lock` 固定兼容依赖（Python 3.11、PySide6 Essentials 6.9.3），不使用开发环境 `gui/.venv`；可通过 `GUI_MACOS_PYTHON` 指定 Python 3.11。两个 Swift helper（SCK 采集 + 静音检测）显式编译为 `arm64-apple-macosx15.0`，随后运行 PyInstaller。结果为 `gui/dist/macos/MeetingAdvisor.app` 和可直接分发的 `MeetingAdvisor-macos-arm64.zip`（ditto 压缩，保留可执行位）。也可在 GitHub Actions 中手动运行 `macOS GUI build` workflow，下载产物。
+
+打包后逐个扫描原生二进制的最低系统版本、arm64 架构及包外依赖，并阻止本次 IPS 中缺失的 Swift 库成为强依赖；报告为同目录的 `compatibility-report.json`。签名后运行实际冻结包的离线冒烟，检查 Python/Qt、PortAudio、CA 文件与两个 helper，生成 `host-smoke-report.json`；失败不生成新 zip。冒烟不登录、不读凭据、不请求权限、不打开录音流、不注册自启。目标系统上的真实会议与权限交互仍须另行验收。
 
 使用稳定自签身份（默认 `MeetingAdvisor Self-Signed`）签名，保证 TCC 授权在自更新后仍归属同一应用；CI 从 Secrets 导入临时 keychain，缺签名材料时直接失败。本地首次构建可用 `sh gui/macos/make-signing-cert.sh` 生成证书后运行 `sh gui/macos/build.sh --require-signing`。仍不公证：首次运行请**右键打开**绕过 Gatekeeper 引导；TCC 授权（屏幕录制 = SCK 采集与图标识别、辅助功能 = 读取飞书麦克风按钮、麦克风 = 开 mic 时）一次授权长期有效。打包机无需在目标机安装任何依赖。
 

@@ -4,11 +4,15 @@ import sys
 
 
 def main(argv=None):
-    from .logging_setup import setup_logging
-    setup_logging()
     parser = argparse.ArgumentParser(prog='gui',
                                      description='会参谋采集客户端（GUI）')
-    parser.parse_args(argv)
+    parser.add_argument('--smoke-report', metavar='PATH', help=argparse.SUPPRESS)
+    args = parser.parse_args(argv)
+    if args.smoke_report:
+        from .smoke import run
+        return run(args.smoke_report)
+    from .logging_setup import setup_logging
+    setup_logging()
     from .app import run
     return run(argv)
 

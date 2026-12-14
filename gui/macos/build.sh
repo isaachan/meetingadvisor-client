@@ -16,14 +16,28 @@ done
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
 gui=$root/gui
-venv=$gui/.venv
+venv=$gui/build/venv-macos
 bundle_id=com.nioint.meetingadvisor
+export MACOSX_DEPLOYMENT_TARGET=15.0
+export PYTHONDONTWRITEBYTECODE=1
+export PYINSTALLER_CONFIG_DIR="$gui/build/pyinstaller-cache"
+
+if [ "$(uname -s)" != Darwin ] || [ "$(uname -m)" != arm64 ]; then
+    echo 'Build on an Apple Silicon Mac with Xcode Command Line Tools.' >&2
+    exit 1
+fi
 
 if [ ! -x "$venv/bin/python" ]; then
-    python3 -m venv "$venv"
+    "${GUI_MACOS_PYTHON:-python3.11}" -m venv "$venv"
 fi
-"$venv/bin/python" -m pip install --upgrade pip
-"$venv/bin/python" -m pip install -e "$root/recorder" -e "$gui[ui]" pyinstaller
+"$venv/bin/python" -c 'import sys; assert sys.version_info[:2] == (3, 11), "Use CPython 3.11"'
+if command -v uv >/dev/null 2>&1; then
+    uv pip sync --python "$venv/bin/python" "$gui/macos/requirements.lock"
+else
+    "$venv/bin/python" -m pip install -r "$gui/macos/requirements.lock"
+fi
+"$venv/bin/python" -m pip install --no-deps --no-build-isolation -e "$root/recorder" -e "$gui"
+"$venv/bin/python" -m pip check
 
 # Freeze the version into the bundle as code so startup never depends on the
 # extracted gui-*.dist-info being discoverable at runtime.
@@ -35,7 +49,8 @@ printf 'VERSION = "%s"\n' "$version" >"$gui/src/gui/_build_version.py"
 helpers=$gui/build/helpers
 mkdir -p "$helpers"
 for helper in sck_capture macos_mute; do
-    swiftc -O -parse-as-library "$root/recorder/src/recorder/audio/$helper.swift" \
+    xcrun swiftc -O -parse-as-library -target arm64-apple-macosx15.0 \
+        "$root/recorder/src/recorder/audio/$helper.swift" \
         -o "$helpers/$helper"
 done
 
@@ -70,6 +85,8 @@ iconutil -c icns "$iconset" -o "$gui/build/MeetingAdvisor.icns"
     "$gui/launcher.py"
 
 app=$gui/dist/macos/MeetingAdvisor.app
+/usr/libexec/PlistBuddy -c 'Delete :LSMinimumSystemVersion' "$app/Contents/Info.plist" 2>/dev/null || true
+/usr/libexec/PlistBuddy -c 'Add :LSMinimumSystemVersion string 15.0' "$app/Contents/Info.plist"
 # The app opens the microphone in-process (sounddevice); without the usage
 # key macOS kills it on the first TCC prompt.
 /usr/libexec/PlistBuddy -c 'Delete :NSMicrophoneUsageDescription' \
@@ -81,6 +98,8 @@ app=$gui/dist/macos/MeetingAdvisor.app
     "$app/Contents/Info.plist" 2>/dev/null || true
 /usr/libexec/PlistBuddy -c 'Add :CFBundleDisplayName string 会参谋' \
     "$app/Contents/Info.plist"
+"$venv/bin/python" "$gui/macos/check_bundle.py" "$app" \
+    --report "$gui/dist/macos/compatibility-report.json"
 
 # Sign after every bundle change: PyInstaller's ad-hoc signature is keyed by
 # cdhash (unstable across builds), so TCC would drop the capture permissions on
@@ -118,6 +137,8 @@ else
     echo "WARNING: no signing identity; ad-hoc signature." >&2
     echo "WARNING: TCC permissions will not survive upgrades." >&2
 fi
+"$venv/bin/python" "$gui/macos/smoke_bundle.py" "$app" \
+    --report "$gui/dist/macos/host-smoke-report.json"
 
 arch=$(uname -m)
 rm -rf "$gui/dist/macos/MeetingAdvisor"  # raw onedir COLLECT output; the .app is self-contained

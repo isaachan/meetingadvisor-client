@@ -104,6 +104,11 @@ final class AudioPump: NSObject, SCStreamOutput, SCStreamDelegate {
 @main
 struct HelperMain {
     static func main() async {
+        // Load all linked runtime libraries without requesting capture access.
+        if CommandLine.arguments.contains("--check-runtime") {
+            emit("runtime", ["ok": true])
+            return
+        }
         let opts = parseOptions()
 
         // Graceful stop triggers: stdin "stop"/EOF, SIGTERM, SIGINT.

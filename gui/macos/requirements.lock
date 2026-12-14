@@ -1,0 +1,25 @@
+# CPython 3.11 / arm64. Keep the macOS runtime reproducible and independent of Windows.
+altgraph==0.17.5
+backports-tarfile==1.2.0
+certifi==2025.11.12
+cffi==1.17.1
+importlib-metadata==10.2.0
+jaraco-classes==3.4.0
+jaraco-context==6.1.2
+jaraco-functools==4.6.0
+keyring==25.7.0
+lazy-importer==0.1.0
+macholib==1.16.4
+more-itertools==11.2.1
+packaging==26.4
+pycparser==3.12
+pyinstaller==6.19.0
+pyinstaller-hooks-contrib==2026.11
+pyside6-essentials==6.9.3
+setuptools==84.2.1
+shiboken6==6.9.3
+sounddevice==0.5.3
+truststore==0.10.4
+typing-extensions==4.16.0
+websockets==17.0
+zipp==4.1.2

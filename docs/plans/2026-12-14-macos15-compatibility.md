@@ -1,0 +1,22 @@
+# 正式版 macOS 15/26 兼容修复
+
+## 已确认的故障
+
+用户提供的两份 `sck_capture` IPS 均来自 macOS 15.8.3（24H241，arm64，VirtualMac2,1）。0.1.10 正式包的 helper 在加载阶段因缺少 `/usr/lib/swift/libswift_DarwinFoundation3.dylib` 崩溃，报告明确说明二进制为 macOS 26.0 构建。补充屏幕录制与辅助功能权限后的第二轮故障相同。GUI 丢弃非 JSON stderr，并等待满 20 秒后仅报告 timeout；mic 源尚未启动。
+
+## 边界与任务
+
+- T59：在现有 `gui/` 修复构建，以 macOS 15.0 / arm64 为正式包基线，保留 ScreenCaptureKit；同一包在 15 与 26 验证。两个 Swift helper 显式指定部署目标。检查整个冻结包的原生文件与动态库依赖，按检查结果固定兼容依赖。借鉴 Monterey 已有工具与兼容依赖，不修改其后端、运行目录或安装包。
+- T60：保留有界的 helper 原始 stderr；启动阶段提前退出或收到终止事件立即唤醒等待，报告真实失败原因。正常启动、无响应超时和静音重启保持原有语义。每个任务完成并通过 ruff、pyright 和对应模块单测后独立提交。
+- T61：从已提交代码构建候选包，验证整包、签名、冻结 Python/Qt/PortAudio 与两个 helper；在可用的 15 和 26 环境验收。启动/组件检查与真实会议、权限申请、双路采集和静音切换分别记录，未执行的检查不得标为通过。
+
+不调整服务端契约、最低支持版本策略、Windows 构建依赖或 Monterey 更新策略。当前先完成本地候选包；正式发布使用独立的 release 流程与新版本，不覆盖已发布的 0.1.10。
+
+## 验证记录
+
+### T59
+
+- macOS 构建环境移到 `gui/build/venv-macos`，使用 CPython 3.11 与独立锁定依赖；复用 Monterey 已验证的 PySide6 Essentials / shiboken6 6.9.3。保留开发环境、Windows 依赖与 Monterey 后端。
+- 两个 helper 的 Mach-O 最低系统均为 15.0，已移除缺失 Swift 库的强依赖；整个冻结包 42 个原生文件均符合基线。检查器还验证 arm64、包外依赖、已观察到的缺失库强依赖、坏链接与 plist 基线。
+- GUI 211 项（含新增 7 项包检查回归）、recorder 62 项通过；Python 3.14 开发环境及 Python 3.11 / Qt 6.9.3 的兼容环境均已验证相关模块。正式 macOS runtime 不携带 NumPy，跨平台 recorder 单测中依赖 NumPy 的 Windows 用例在含开发依赖的环境运行；固定正式依赖环境另跑 10 项 macOS mic/mute 用例通过。两模块 ruff、pyright 通过。
+- 初步实际包在宿主 macOS 26.6.2 / arm64 的离线检查通过：冻结 Python 3.11.15、Qt 6.9.3、PortAudio、CA 文件、SCK runtime 与静音判断样例。该检查不申请采集权限、不访问凭据、网络或自启；最终候选包从 T60 提交后重建并按 T61 记录。

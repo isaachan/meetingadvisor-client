@@ -1,6 +1,8 @@
 # 待办
 
-- [ ] **T49 · 支持 macOS 12 Monterey 采集**：见 [方案](docs/plans/2026-12-13-macos-monterey-support.md)。已发布 macOS 包最低实际为 macOS 14.4/26，Monterey 启动即被 dyld 拒绝；且 SCK 系统音频需 macOS 13+、进程 tap 需 14.2+，仅改构建参数只能启动不能采集。方案：12.3 启动基线 + 虚拟声卡（BlackHole/自研 HAL）+ Multi-Output 路由 + 12 专用 `sounddevice` 采集源，13+ 保留 SCK；待确认驱动路线后实施。
+- [x] **T50 · 建立 Monterey 兼容版目录与隔离边界**（2026-12-14 完成）：在当前 trunk 下新增 [`monterey/`](monterey/README.md)，记录独立构建环境、兼容后端、产物与更新分发的边界，并同步 T49 计划。仅建立目录和文档，尚未实现兼容构建或采集功能；现有正式版依赖、实现与发布流程未改。
+
+- [ ] **T49 · 支持 macOS 12 Monterey 采集**：见 [方案](docs/plans/2026-12-13-macos-monterey-support.md)。UTM 12.6.1 已复现 PySide6 导入时缺少系统 libc++ 符号；SCK 系统音频需 macOS 13+，仅修构建不足以实现完整采集。按 trunk-based development 在 `monterey/` 内维护独立兼容构建、虚拟音频设备后端、静音识别适配与更新分发，复用现有业务逻辑，保留正式版现有路径；先验收 VM 启动，再验证飞书独立音频路由与真机完整采集。T50 已完成目录与边界文档，其余功能待实现。
 
 - [x] **T48 · 将 macOS 辅助功能权限列为必需**（2026-12-13 完成）：文档不再把辅助功能描述为可选；`recorder/README.md` 与 `gui/README.md` 将麦克风、屏幕与系统录制、辅助功能并列为必需授权，并说明辅助功能用于读取飞书麦克风按钮、图标识别为控件不可用时的兜底。本轮仅更新文档，无代码变更。
 

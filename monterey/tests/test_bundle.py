@@ -40,6 +40,21 @@ class BundleTests(unittest.TestCase):
         self.executable.write_bytes(binary(library='/usr/lib/libc++.1.dylib'))
         self.assertEqual(check(self.app)['native_files_checked'], 1)
 
+    def test_release_requires_both_plist_versions_to_match_gui(self):
+        self.executable.write_bytes(binary())
+        path = self.contents / 'Info.plist'
+        info = plistlib.loads(path.read_bytes())
+        for key in ('CFBundleShortVersionString', 'CFBundleVersion'):
+            with self.assertRaisesRegex(ValueError, key):
+                check(self.app, version='0.1.11')
+            info[key] = '0.0.0'
+            path.write_bytes(plistlib.dumps(info))
+            with self.assertRaisesRegex(ValueError, key):
+                check(self.app, version='0.1.11')
+            info[key] = '0.1.11'
+            path.write_bytes(plistlib.dumps(info))
+        self.assertEqual(check(self.app, version='0.1.11')['native_files_checked'], 1)
+
     def test_incompatible_nested_library_is_rejected(self):
         self.executable.write_bytes(binary())
         nested = self.contents / 'Frameworks/PySide6'

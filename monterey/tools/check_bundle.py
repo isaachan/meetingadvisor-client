@@ -79,13 +79,17 @@ def macho(data: bytes):
              'libraries': libraries, 'unsupported_imports': forbidden}]
 
 
-def check(app: Path):
+def check(app: Path, *, version: str | None = None):
     app = app.resolve()
     info = plistlib.loads((app / 'Contents/Info.plist').read_bytes())
     if info.get('LSMinimumSystemVersion') != '12.3':
         raise ValueError('LSMinimumSystemVersion must be 12.3')
     if info.get('CFBundleIdentifier') != 'com.nioint.meetingadvisor.monterey':
         raise ValueError('Compatibility bundle must have its own identifier')
+    if version is not None:
+        for key in ('CFBundleShortVersionString', 'CFBundleVersion'):
+            if info.get(key) != version:
+                raise ValueError(f'{key} must match GUI version {version}')
     rows, errors, seen = [], [], set()
     for path in sorted(app.rglob('*')):
         if not path.is_file():
@@ -135,8 +139,9 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('app', type=Path)
     parser.add_argument('--report', type=Path)
+    parser.add_argument('--version', help='Require both plist version fields to match')
     args = parser.parse_args()
-    report = check(args.app)
+    report = check(args.app, version=args.version)
     if args.report:
         args.report.write_text(json.dumps(report, indent=2))
     print(f"Checked {report['native_files_checked']} native files: arm64, macOS <= 12.3, dependencies valid")

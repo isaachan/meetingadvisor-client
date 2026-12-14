@@ -25,3 +25,11 @@
 - 三模块 ruff/pyright 通过；GUI 217 项另在锁定 Python 3.11 / Qt 6.9.3 的 Monterey 环境通过。
 - 变更的 workflow 通过 actionlint；两个构建脚本通过 sh -n；release skill 通过 skill-creator quick_validate。
 - 标准 macOS 包的 plist 短版本与构建版本统一读取 GUI 版本；Monterey 正式构建固定无 rN 的资产名，并要求稳定签名。
+
+## T64 · 正式构建补充验证
+
+- 本地正式构建发现 PyInstaller 不提供 CFBundleVersion 默认值；标准包改为显式新增两个版本字段，Monterey spec 也显式提供 CFBundleVersion。两种包的扫描器接收 --version，在构建时拒绝字段缺失或与 GUI 版本不同。各新增一项回归。
+- 两个本机 0.1.11 包重建通过：42 / 116 个原生文件兼容扫描、稳定身份签名、冻结运行时检查与两个 plist 版本字段检查通过。
+- GUI 218、Monterey 41、recorder 74 项单测及三模块 ruff/pyright 通过，workflow actionlint、shell 语法通过。
+- 发布复用普通模块质量 workflow，但 Monterey 检查在 macOS 构建 runner 内执行；普通 push/PR 仍保留独立 Monterey 检查，发布时跳过重复 job。发布仍等待全部检查与三个包构建成功后才创建 Release。
+- 首次发布流水线在 macOS 构建排队期间取消，未创建 0.1.11 tag/release；修复提交后按同一目标版本重新触发完整三包构建。

@@ -40,6 +40,20 @@ class MacBundleTests(unittest.TestCase):
         (self.contents / 'alias').symlink_to(self.executable)
         self.assertEqual(checker.check(self.app)['native_files_checked'], 1)
 
+    def test_release_requires_both_plist_versions_to_match_gui(self):
+        path = self.contents / 'Info.plist'
+        info = plistlib.loads(path.read_bytes())
+        for key in ('CFBundleShortVersionString', 'CFBundleVersion'):
+            with self.assertRaisesRegex(ValueError, key):
+                checker.check(self.app, version='0.1.11')
+            info[key] = '0.0.0'
+            path.write_bytes(plistlib.dumps(info))
+            with self.assertRaisesRegex(ValueError, key):
+                checker.check(self.app, version='0.1.11')
+            info[key] = '0.1.11'
+            path.write_bytes(plistlib.dumps(info))
+        self.assertEqual(checker.check(self.app, version='0.1.11')['native_files_checked'], 1)
+
     def test_nested_pyside_binding_cannot_silently_raise_minimum(self):
         path = self.contents / 'Frameworks/PySide6/QtCore.abi3.so'
         path.parent.mkdir(parents=True)

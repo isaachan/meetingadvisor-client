@@ -86,7 +86,8 @@ iconutil -c icns "$iconset" -o "$gui/build/MeetingAdvisor.icns"
 
 app=$gui/dist/macos/MeetingAdvisor.app
 for key in CFBundleShortVersionString CFBundleVersion; do
-    /usr/libexec/PlistBuddy -c "Set :$key $version" "$app/Contents/Info.plist"
+    /usr/libexec/PlistBuddy -c "Delete :$key" "$app/Contents/Info.plist" 2>/dev/null || true
+    /usr/libexec/PlistBuddy -c "Add :$key string $version" "$app/Contents/Info.plist"
 done
 /usr/libexec/PlistBuddy -c 'Delete :LSMinimumSystemVersion' "$app/Contents/Info.plist" 2>/dev/null || true
 /usr/libexec/PlistBuddy -c 'Add :LSMinimumSystemVersion string 15.0' "$app/Contents/Info.plist"
@@ -102,6 +103,7 @@ done
 /usr/libexec/PlistBuddy -c 'Add :CFBundleDisplayName string 会参谋' \
     "$app/Contents/Info.plist"
 "$venv/bin/python" "$gui/macos/check_bundle.py" "$app" \
+    --version "$version" \
     --report "$gui/dist/macos/compatibility-report.json"
 
 # Sign after every bundle change: PyInstaller's ad-hoc signature is keyed by

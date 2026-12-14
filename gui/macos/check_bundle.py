@@ -60,13 +60,17 @@ def macho(data: bytes):
     return [{'cpu': cpu, 'platform': platform, 'minimum': minimum, 'libraries': libraries}]
 
 
-def check(app: Path):
+def check(app: Path, *, version: str | None = None):
     app = app.resolve()
     info = plistlib.loads((app / 'Contents/Info.plist').read_bytes())
     if info.get('LSMinimumSystemVersion') != '15.0':
         raise ValueError('LSMinimumSystemVersion must be 15.0')
     if info.get('CFBundleIdentifier') != 'com.nioint.meetingadvisor':
         raise ValueError('Unexpected standard bundle identifier')
+    if version is not None:
+        for key in ('CFBundleShortVersionString', 'CFBundleVersion'):
+            if info.get(key) != version:
+                raise ValueError(f'{key} must match GUI version {version}')
     rows, errors, seen = [], [], set()
     for path in sorted(app.rglob('*')):
         if path.is_symlink() and not path.exists():
@@ -117,8 +121,9 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('app', type=Path)
     parser.add_argument('--report', type=Path)
+    parser.add_argument('--version', help='Require both plist version fields to match')
     args = parser.parse_args()
-    report = check(args.app)
+    report = check(args.app, version=args.version)
     if args.report:
         args.report.write_text(json.dumps(report, indent=2))
     print(f"Checked {report['native_files_checked']} native files: arm64, macOS <= 15.0")

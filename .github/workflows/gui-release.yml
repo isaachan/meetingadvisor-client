@@ -57,6 +57,8 @@ jobs:
     needs: check
     if: needs.check.outputs.changed == 'true'
     uses: ./.github/workflows/quality.yml
+    with:
+      skip-monterey: true
 
   build:
     needs: [check, quality]
@@ -137,6 +139,9 @@ jobs:
       - name: Build signed Monterey app
         if: runner.os == 'macOS'
         run: ./monterey/build.sh --release
+      - name: Check all modules in the locked Monterey runtime
+        if: runner.os == 'macOS'
+        run: ./monterey/check.sh
       - uses: actions/upload-artifact@v4
         with:
           name: MeetingAdvisor-${{ runner.os }}

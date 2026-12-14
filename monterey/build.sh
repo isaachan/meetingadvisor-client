@@ -57,6 +57,7 @@ iconutil -c icns "$iconset" -o "$compat/build/MeetingAdvisorMonterey.icns"
 
 app=$compat/dist/MeetingAdvisorMonterey.app
 "$venv/bin/python" "$compat/tools/check_bundle.py" "$app" \
+    --version "$version" \
     --report "$compat/dist/compatibility-report.json"
 identity=${MONTEREY_SIGNING_IDENTITY:-${MACOS_SIGNING_IDENTITY:-MeetingAdvisor Self-Signed}}
 if security find-identity -p codesigning 2>/dev/null | grep -Fq "\"$identity\""; then

@@ -39,6 +39,7 @@ app = BUNDLE(coll, name='MeetingAdvisorMonterey.app',
              info_plist={
                  'CFBundleDisplayName': '会参谋 · Monterey',
                  'CFBundleShortVersionString': VERSION,
+                 'CFBundleVersion': VERSION,
                  'LSMinimumSystemVersion': '12.3',
                  'NSHighResolutionCapable': True,
                  'NSMicrophoneUsageDescription': '采集会议发言，仅在飞书确认未静音且音频路由正常时打开麦克风',

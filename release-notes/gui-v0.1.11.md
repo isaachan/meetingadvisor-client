@@ -27,7 +27,7 @@
 - SCK 组件启动时提前退出会立即返回真实错误，保留有界 stderr，避免只显示超时。
 - 修复说话时绿色电平遮盖麦克风图标导致状态未知；保持静音与未知状态关闭 mic 的规则。
 - 修复带旧 quarantine 属性的标准 macOS App 无法进入自动更新流程的问题。
-- 标准 macOS App 的 plist 版本号同步为 GUI 版本；两个 macOS 正式包均要求稳定身份签名。
+- 两个 macOS App 的 plist 短版本与构建版本均同步为 GUI 版本，并在打包时验证；两个 macOS 正式包均要求稳定身份签名。
 
 ### 重构 / 测试 / 文档
 
@@ -51,7 +51,7 @@
 
 ## 验证
 
-- 本地：recorder 74 项、GUI 217 项、Monterey 40 项单测及三个模块 ruff/pyright 通过；GUI 217 项另在锁定的 Monterey 依赖环境通过。
+- 本地：recorder 74 项、GUI 218 项、Monterey 41 项单测及三个模块 ruff/pyright 通过；GUI 218 项另在锁定的 Monterey 依赖环境通过。
 - workflow actionlint、构建脚本 sh 语法与 release skill 元数据校验通过。
 - 先前同一个标准候选包在 macOS 15.8.3 VM 与 macOS 26.6.2 laptop 经用户确认：双路音频/字幕、绿色电平及静音/开麦无问题；本次 0.1.11 构建不视为重新完成会议验收。
 - 发布门槛：`GUI release` 必须通过质量检查、三个包构建、两个 macOS 包签名与冻结包检查后才创建 Release；发布执行结束后另核对资产 sha256、大小、签名、版本及 tag。

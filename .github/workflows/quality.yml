@@ -15,6 +15,11 @@ on:
       - ".github/workflows/quality.yml"
 
   workflow_call:
+    inputs:
+      skip-monterey:
+        description: Release runs these checks on the packaging runner instead
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -50,6 +55,7 @@ jobs:
       - run: coverage report --show-missing
 
   monterey:
+    if: ${{ !inputs.skip-monterey }}
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4

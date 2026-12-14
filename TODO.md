@@ -1,5 +1,7 @@
 # 待办
 
+- [x] **T64 · 修正并验证 macOS 正式构建**：本地正式构建发现 PyInstaller plist 未生成 CFBundleVersion；两种 macOS 包显式写入并校验版本字段，发布的 Monterey 检查与打包复用同一 runner，减少重复排队；修复后重新构建三包。
+
 - [x] **T63 · 三包同步构建与发布**：见 [实施计划](docs/plans/2026-12-14-three-package-release.md)。Windows、标准 macOS、Monterey 从同一提交与 GUI 版本构建；完善兼容版 CI、强制签名、三资产清单守卫及同步发版规则。
 
 - [x] **T62 · 修复 macOS 说话时绿色电平遮盖麦克风导致状态未知**（2026-12-14）：见 [实施与验证](docs/plans/2026-12-14-macos-mic-green-level.md)。已观察实际绿色覆盖并用合成图复现；识别定位区域内的绿色前景，保留静音/未知关流。新增 3 项回归、扩展 Monterey 原生样例；recorder 74、GUI 211、Monterey 40 项及三模块 ruff/pyright 通过。候选 `9dbf219` 已装入 macOS 15 VM，用户确认绿色覆盖、静音/开麦与本机字幕复测无问题。

@@ -1,8 +1,11 @@
 import struct
+import subprocess
+import sys
 import unittest
 
 from recorder.audio.frames import AudioFrame, SourceEvent
 from recorder.audio.macos_mic import MacFeishuMicSource
+from recorder.audio.macos_mute import MacFeishuMuteDetector, ensure_helper_binary
 
 
 class Detector:
@@ -108,6 +111,40 @@ class MacMicTests(unittest.TestCase):
                                'in_meeting': True}
         self.source._tick()
         self.assertTrue(self.source.stats()['in_meeting'])
+
+    @unittest.skipUnless(sys.platform == 'darwin', 'Swift helper requires macOS')
+    def test_speaking_levels_keep_stream_open_and_mute_or_unknown_close_it(self):
+        binary = ensure_helper_binary()
+        detector = MacFeishuMuteDetector(clock=lambda: self.now[0])
+        self.source.detector = detector
+        data = struct.pack('<160f', *([0.5] * 160))
+
+        def observe(kind):
+            output = subprocess.check_output([str(binary), '--check-toolbar', kind], text=True).strip()
+            muted = {'false': False, 'true': True, 'unknown': None}[output]
+            detector.apply(muted, 'toolbar', kind, True)
+            self.source._tick()
+
+        for kind in ('open', 'open', 'green-25', 'green-75', 'green-100',
+                     'compact-green-100', 'green-50', 'open'):
+            observe(kind)
+        self.assertEqual(len(self.backend.streams), 1)
+        self.assertTrue(self.backend.streams[0].started)
+        self.assertFalse(self.backend.streams[0].closed)
+        self.source._callback(data, 160, None, None)
+        self.assertEqual(sum(isinstance(item, AudioFrame) for item in self.items), 1)
+        observe('muted-green')
+        self.assertTrue(self.backend.streams[0].closed)
+        self.source._callback(data, 160, None, None)
+        self.assertEqual(sum(isinstance(item, AudioFrame) for item in self.items), 1)
+        observe('green-100')
+        self.assertEqual(len(self.backend.streams), 1)
+        observe('green-100')
+        self.assertEqual(len(self.backend.streams), 2)
+        observe('no-camera-green')
+        self.assertTrue(self.backend.streams[1].closed)
+        self.source._callback(data, 160, None, None)
+        self.assertEqual(sum(isinstance(item, AudioFrame) for item in self.items), 1)
 
 
 if __name__ == '__main__':

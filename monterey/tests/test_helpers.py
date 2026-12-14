@@ -28,7 +28,9 @@ class HelperTests(unittest.TestCase):
             with self.subTest(ax=ax, icon=icon):
                 result = subprocess.check_output([str(binary), '--check-decision', ax, icon], text=True)
                 self.assertEqual(result.strip(), expected)
-        for fixture, expected in [('muted', 'true'), ('unmuted', 'false'), ('no-camera', 'unknown')]:
+        for fixture, expected in [('muted', 'true'), ('unmuted', 'false'), ('no-camera', 'unknown'),
+                                  ('green-100', 'false'), ('compact-green-75', 'false'),
+                                  ('muted-green', 'true'), ('no-camera-green', 'unknown')]:
             with self.subTest(fixture=fixture):
                 result = subprocess.check_output([str(binary), '--check-toolbar', fixture], text=True)
                 self.assertEqual(result.strip(), expected)

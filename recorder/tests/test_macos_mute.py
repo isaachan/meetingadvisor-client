@@ -98,6 +98,28 @@ class MacMuteDetectorTests(unittest.TestCase):
                     [str(binary), '--check-toolbar', kind], text=True)
                 self.assertEqual(output.strip(), expected)
 
+    @unittest.skipUnless(sys.platform == 'darwin', 'Swift helper requires macOS')
+    def test_green_level_fill_is_unmuted_in_full_and_compact_toolbars(self):
+        binary = ensure_helper_binary()
+        for prefix in ('', 'compact-'):
+            for percent in (25, 50, 75, 100):
+                kind = f'{prefix}green-{percent}'
+                with self.subTest(kind=kind):
+                    output = subprocess.check_output([str(binary), '--check-toolbar', kind], text=True)
+                    self.assertEqual(output.strip(), 'false')
+
+    @unittest.skipUnless(sys.platform == 'darwin', 'Swift helper requires macOS')
+    def test_green_fill_does_not_override_mute_or_missing_icon_evidence(self):
+        binary = ensure_helper_binary()
+        cases = [('muted-green', 'true'), ('blank', 'unknown'), ('nearby-green', 'unknown'),
+                 ('green-noise', 'unknown'), ('blue', 'unknown'), ('no-camera-green', 'unknown')]
+        for prefix in ('', 'compact-'):
+            for kind, expected in cases:
+                with self.subTest(kind=prefix + kind):
+                    output = subprocess.check_output(
+                        [str(binary), '--check-toolbar', prefix + kind], text=True)
+                    self.assertEqual(output.strip(), expected)
+
 
 if __name__ == '__main__':
     unittest.main()

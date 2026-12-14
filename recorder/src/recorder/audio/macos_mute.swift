@@ -99,12 +99,15 @@ func reconciledMute(_ ax: Bool?, _ icon: Bool?) -> Bool? {
 struct IconStats {
     let red: Int
     let gray: Int
+    let green: Int
     let area: Int
 
     var muted: Bool? {
         let signal = max(25, area / 12)
         if red >= signal && red > gray { return true }
-        if gray >= signal && red < max(8, area / 200) { return false }
+        // Speaking replaces the gray microphone glyph with green level fill.
+        // Count both foreground colors without weakening the red mute veto.
+        if gray + green >= signal && red < max(8, area / 200) { return false }
         return nil
     }
 }
@@ -126,6 +129,7 @@ func iconStats(_ image: CGImage, centerX: Int, centerY: Int, radius: Int) -> Ico
     context.draw(crop, in: CGRect(x: 0, y: 0, width: width, height: height))
     var red = 0
     var gray = 0
+    var green = 0
     for index in stride(from: 0, to: pixels.count, by: 4) {
         let r = Int(pixels[index])
         let g = Int(pixels[index + 1])
@@ -134,9 +138,11 @@ func iconStats(_ image: CGImage, centerX: Int, centerY: Int, radius: Int) -> Ico
             red += 1
         } else if r > 35 && r < 180 && abs(r - g) < 35 && abs(g - b) < 35 {
             gray += 1
+        } else if g > 100 && g > r * 3 / 2 && g > b * 3 / 2 {
+            green += 1
         }
     }
-    return IconStats(red: red, gray: gray, area: width * height)
+    return IconStats(red: red, gray: gray, green: green, area: width * height)
 }
 
 // The toolbar expands when reactions or other controls appear. Locate the
@@ -174,12 +180,20 @@ func toolbarMute(_ image: CGImage, scale: CGFloat, compact: Bool,
 }
 
 func toolbarFixture(_ kind: String) -> CGImage? {
+    let compact = kind.hasPrefix("compact-")
+    let variant = compact ? String(kind.dropFirst(8)) : kind
     let width = 1856
-    let height = 1438
+    let height = compact ? 240 : 1438
+    let centerY = height - (compact ? 44 : 64)
+    let micX = compact ? 218 : 552
+    let cameraX = compact ? 348 : 696
     var pixels = [UInt8](repeating: 255, count: width * height * 4)
-    func square(_ centerX: Int, _ color: (UInt8, UInt8, UInt8)) {
-        for y in 1359..<1389 {
-            for x in (centerX - 15)..<(centerX + 15) {
+    func square(_ centerX: Int, _ color: (UInt8, UInt8, UInt8), rows: Range<Int> = 0..<30,
+                columns: Range<Int> = 0..<30) {
+        for row in rows {
+            let y = centerY - 15 + row
+            for column in columns {
+                let x = centerX - 15 + column
                 let index = (y * width + x) * 4
                 pixels[index] = color.0
                 pixels[index + 1] = color.1
@@ -188,8 +202,23 @@ func toolbarFixture(_ kind: String) -> CGImage? {
         }
     }
     square(316, (95, 100, 110)) // gray chat at the old mic position
-    square(552, kind == "muted" ? (235, 55, 65) : (95, 100, 110))
-    if kind != "no-camera" { square(696, (235, 55, 65)) }
+    square(micX, variant == "muted" ? (235, 55, 65) : (95, 100, 110))
+    if variant.hasPrefix("green-"), let percent = Int(variant.dropFirst(6)),
+       (0...100).contains(percent) {
+        square(micX, (25, 190, 95), rows: (30 - 30 * percent / 100)..<30)
+    } else if variant == "muted-green" {
+        square(micX, (25, 190, 95))
+        square(micX, (235, 55, 65), columns: 10..<22)
+    } else if variant == "blank" || variant == "nearby-green" || variant == "green-noise" {
+        square(micX, (255, 255, 255))
+        if variant == "nearby-green" { square(micX - 80, (25, 190, 95)) }
+        if variant == "green-noise" { square(micX, (25, 190, 95), rows: 10..<14, columns: 10..<14) }
+    } else if variant == "blue" {
+        square(micX, (35, 120, 220))
+    } else if variant == "no-camera-green" {
+        square(micX, (25, 190, 95))
+    }
+    if variant != "no-camera" && variant != "no-camera-green" { square(cameraX, (235, 55, 65)) }
     let bitmap = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
     let context = CGContext(data: &pixels, width: width, height: height,
                             bitsPerComponent: 8, bytesPerRow: width * 4,
@@ -224,7 +253,7 @@ func visualSample() async -> (Bool?, String, Bool) {
             observed = state
         }
         if let state = observed {
-            return (state, state ? "红色划线麦克风图标" : "灰色麦克风图标", true)
+            return (state, state ? "红色划线麦克风图标" : "未静音麦克风图标", true)
         }
         return (nil, windows.isEmpty ? "未找到屏幕上的飞书会议窗口" : "未识别到麦克风图标",
                 !windows.isEmpty)
@@ -255,8 +284,9 @@ func sample() async -> [String: Any] {
 struct HelperMain {
     static func main() async {
         if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--check-toolbar" {
-            if let image = toolbarFixture(CommandLine.arguments[2]) {
-                let result = toolbarMute(image, scale: 2, compact: false, frameWidth: 928)
+            let kind = CommandLine.arguments[2]
+            if let image = toolbarFixture(kind) {
+                let result = toolbarMute(image, scale: 2, compact: kind.hasPrefix("compact-"), frameWidth: 928)
                 print(result.map(String.init) ?? "unknown")
             }
             return
@@ -280,7 +310,7 @@ struct HelperMain {
                let y = Int(CommandLine.arguments[4]),
                let radius = Int(CommandLine.arguments[5]),
                let stats = iconStats(image, centerX: x, centerY: y, radius: radius) {
-                print("red=\(stats.red) gray=\(stats.gray) area=\(stats.area) muted=\(String(describing: stats.muted))")
+                print("red=\(stats.red) gray=\(stats.gray) green=\(stats.green) area=\(stats.area) muted=\(String(describing: stats.muted))")
             }
             return
         }

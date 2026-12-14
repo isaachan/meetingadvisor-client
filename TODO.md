@@ -1,12 +1,14 @@
 # 待办
 
+- [x] **T54 · Monterey VM 安装与启动验收记录**（2026-12-14 完成）：已在 UTM macOS 12.6.1（21G217，arm64）安装 T53 实际 zip 至 `/Applications/MeetingAdvisorMonterey.app`，SHA-256、深度严格签名检查及冻结包冒烟通过，正常启动显示登录窗口；Qt/PortAudio/helper/16 kHz 重采样可运行，原缺失符号错误未再出现。登录与真实会议采集仍单独验收。见 [T49 实施计划](docs/plans/2026-12-13-macos-monterey-support.md)。
+
 - [x] **T51 · Monterey 原生兼容 helper**（2026-12-14 完成）：见 [T49 实施计划](docs/plans/2026-12-13-macos-monterey-support.md)。构建时组合共享静音算法和旧窗口截图适配，新增 Core Audio 设备/子设备/默认路由及权限诊断，现有 helper 源码不变。两个二进制 `minos 12.3`；原生判断/图标样例及源码变化守卫等 3 项测试、ruff、pyright 通过，设备 JSON 本机检查通过；目标系统真实会议识别待验收。
 - [x] **T52 · Monterey 采集后端与独立客户端入口**（2026-12-14 完成）：见 [T49 实施计划](docs/plans/2026-12-13-macos-monterey-support.md)。新增高质量流式重采样、显式 gap/设备恢复、路由与权限检查、准备向导、独立配置/自启、手动兼容包更新和服务端最低版本门控。通过现有注入接口复用 GUI 与上传协议，`gui`/`recorder` 源码未改。兼容版 27 项测试（含双源真实 WS 协议上传/静音/收尾）、GUI 204 项和 recorder 62 项回归，以及三模块 ruff/pyright 通过；真实飞书音频与 VM 行为待验收。
 - [x] **T53 · Monterey 独立构建与本地安装包**（2026-12-14 完成）：见 [T49 实施计划](docs/plans/2026-12-13-macos-monterey-support.md)。新增依赖锁、独立构建/检查脚本、Mach-O 扫描（包含本次 VM 缺失符号强依赖守卫）、冻结包冒烟与安装说明。已构建 `monterey/dist/MeetingAdvisorMonterey.app` 和 `MeetingAdvisorMonterey-macos-arm64-v0.1.10-r1.zip`，115 个原生文件架构/最低系统/依赖检查、稳定自签名及实际冻结包冒烟通过；34 项兼容版、204 项 GUI、62 项 recorder 测试和三模块 ruff/pyright 通过。VM 与真实会议验收仍待进行，T49 不标记完成。
 
 - [x] **T50 · 建立 Monterey 兼容版目录与隔离边界**（2026-12-14 完成）：在当前 trunk 下新增 [`monterey/`](monterey/README.md)，记录独立构建环境、兼容后端、产物与更新分发的边界，并同步 T49 计划。仅建立目录和文档，尚未实现兼容构建或采集功能；现有正式版依赖、实现与发布流程未改。
 
-- [ ] **T49 · 支持 macOS 12 Monterey 采集**：见 [方案](docs/plans/2026-12-13-macos-monterey-support.md)。T50–T53 已在当前 trunk 的 `monterey/` 内完成兼容版代码、本地构建和本机检查；复用现有业务逻辑，现有正式版源码与发布路径未改。剩余验收：UTM 12.6.1 的实际包启动/登录，以及 Monterey 真机的飞书独立音频路由、双源采集、静音、设备切换与休眠恢复；通过后再标记产品支持完成。
+- [ ] **T49 · 支持 macOS 12 Monterey 采集**：见 [方案](docs/plans/2026-12-13-macos-monterey-support.md)。T50–T53 已在当前 trunk 的 `monterey/` 内完成兼容版代码、本地构建和本机检查；复用现有业务逻辑，现有正式版源码与发布路径未改。T54 已通过 UTM 12.6.1 的实际包安装与启动。剩余验收：登录、会话发现，以及 Monterey 真机的飞书独立音频路由、双源采集、静音、设备切换与休眠恢复；通过后再标记产品支持完成。
 
 - [x] **T48 · 将 macOS 辅助功能权限列为必需**（2026-12-13 完成）：文档不再把辅助功能描述为可选；`recorder/README.md` 与 `gui/README.md` 将麦克风、屏幕与系统录制、辅助功能并列为必需授权，并说明辅助功能用于读取飞书麦克风按钮、图标识别为控件不可用时的兜底。本轮仅更新文档，无代码变更。
 

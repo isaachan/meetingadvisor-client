@@ -44,7 +44,7 @@
 
 ### Phase 0：12.3 启动基线（先决条件）
 
-- 在 `monterey/` 内使用独立 CPython 3.11（本机为 3.11.7），通过 `requirements.lock` 锁定 PySide6 Essentials 6.9.3 和全部依赖；不修改 `gui/pyproject.toml`。本地包扫描已确认 Qt 与绑定最低为 12.0，兼容 helper 为 12.3；VM 启动结果仍需验证。
+- 在 `monterey/` 内使用独立 CPython 3.11（本机为 3.11.7），通过 `requirements.lock` 锁定 PySide6 Essentials 6.9.3 和全部依赖；不修改 `gui/pyproject.toml`。本地包扫描已确认 Qt 与绑定最低为 12.0，兼容 helper 为 12.3；T54 已通过 UTM 12.6.1 的实际包启动检查。
 - 在 `monterey/` 内新增构建入口：`MACOSX_DEPLOYMENT_TARGET=12.3`；兼容 Swift helper 用显式 `-target arm64-apple-macosx12.3`；`Info.plist` 写 `LSMinimumSystemVersion=12.3`。所有生成文件输出到兼容目录。
 - 兼容入口只加载 Monterey 可用的后端与 helper；现有 SCK 音频 helper 不在 12 上运行，现有 helper 源码保持原有路径。兼容截图与静音 helper 在 `monterey/` 内实现。
 - 构建守卫为 `monterey/tools/check_bundle.py`：扫描所有 Mach-O 与实际 `LSMinimumSystemVersion`，超过 12.3、缺少 arm64、存在包外非系统库依赖或本次 VM 缺失符号的强依赖即失败；现有正式版 CI 不变。
@@ -98,7 +98,10 @@
 - 兼容版覆盖设备与路由拒绝、权限与确认门控、重采样及抗混叠、暂停/恢复/断连 gap、最终缓冲排空、登录与会话发现、真实双源 WS 协议上传及静音控制、更新和开机启动隔离。
 - 本机实际冻结包通过窗口、Qt、PortAudio、重采样、CA 文件、设备诊断 helper 和静音样例冒烟；115 个原生文件通过部署目标、架构与依赖检查。检查报告随包放入 `monterey/dist/`。
 - 现有 GUI/recorder 回归与兼容版测试记录在 `monterey/build/`，可用 `monterey/check.sh` 重跑。
-- 尚未连接用户的 UTM VM，也未在 Monterey 真机上采集真实飞书会议；这些验收项不因本机冒烟通过而完成。
+- T54（2026-12-14）：通过仅绑定宿主 VM 网桥的临时 HTTP 服务，将 T53 实际 zip 传入用户的 UTM macOS 12.6.1（21G217，arm64）。SHA-256 校验通过；解包和安装后的 `codesign --verify --deep --strict` 通过，安装路径为 `/Applications/MeetingAdvisorMonterey.app`，现有正式版 App 保留。
+- VM 实际冻结包 `--smoke-report` 成功，终端显示 `VM_SMOKE_OK`：Qt 6.9.3、Python 3.11.7、PortAudio、CA 文件、原生设备 helper（枚举 1 个设备）、静音样例及 16000 帧重采样均通过，正式版自动更新计时器未启用。VM 原始报告保存在用户 `~/Downloads/MeetingAdvisorMonterey-validation/vm-smoke-report.json`；宿主随包报告标明结果来自 VM 终端观察。
+- 随后通过 `open` 正常启动已安装 App，实际 Cocoa 登录窗口显示「会参谋 · Monterey」，原 `__libcpp_verbose_abort` 导入错误未再出现。临时 HTTP 服务已关闭；未请求录音/屏幕/辅助功能权限，未安装 BlackHole，也未操作登录授权。
+- 以上完成 VM 安装与启动验收；登录、会话发现及 Monterey 真机真实飞书会议采集仍待验收。
 
 风险：
 
@@ -110,6 +113,6 @@
 
 ## 剩余验收
 
-1. UTM 12.6.1 上运行实际软件包，验证启动、登录和会话发现。
+1. 在已通过启动验收的 UTM 12.6.1 上继续验证登录和会话发现。
 2. 确认目标环境允许安装 BlackHole，并验证飞书独立扬声器设置；客户端不自动改系统音频输出。
 3. 在 Monterey 真机完成双源音频、静音识别、其他应用隔离、耳机切换与休眠恢复验收。

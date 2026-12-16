@@ -7,6 +7,7 @@ make the UI responsive. HTTP calls block only inside the worker thread.
 import logging
 import sys
 import threading
+import time
 from typing import cast
 
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer, QUrl, Signal
@@ -20,8 +21,10 @@ from . import config as config_mod
 from . import platforms
 from .api import ApiError, GuiApiClient, NetworkError
 from .login import LoginFlow
+from .permissions import all_granted, default_permissions, screen_permission_error
 from .sessions import normalize_sessions
 from .ui.pages import DashboardPage, LoginPage, SettingsDialog
+from .ui.permissions import PermissionsDialog
 from .ui.tray import IDLE_COLOR, TrayIcon, brand_icon
 from .ui.update import DownloadDialog, ForcedDialog, RecommendedDialog
 from .update import KIND_FORCED, KIND_RECOMMENDED, Updater
@@ -55,14 +58,19 @@ class Controller(QObject):
     capture_started = Signal(dict)      # selected session item
     capture_stats = Signal(dict)        # CaptureJob.stats()
     capture_finished = Signal(dict)     # CaptureJob.result
+    permissions_required = Signal(dict)
 
     def __init__(self, store, *, client_factory=None, job_factory=None,
-                 capture_out_root=None, parent=None):
+                 capture_out_root=None, permissions=None, parent=None):
         super().__init__(parent)
         self.store = store
         self.client_factory = client_factory or (lambda: GuiApiClient(self.server_url))
         self.job_factory = job_factory
         self.capture_out_root = capture_out_root
+        self.permissions = permissions
+        self._screen_permission_rejected = False
+        self._permissions_stop_pending = False
+        self._last_permission_check = 0.0
         self.state = 'settings'
         self.client = None
         self.flow = None
@@ -86,6 +94,7 @@ class Controller(QObject):
         return stored or config_mod.DEFAULT_SERVER_URL
 
     def do_boot(self):
+        self.check_permissions()
         state = config_mod.load_state(self.store)
         LOG.info('boot: has_token=%s auto_connect=%s',
                  state['device_token'] is not None, state['auto_connect'])
@@ -95,6 +104,26 @@ class Controller(QObject):
         else:
             self.token = state['device_token']
             self._enter('listing')
+
+    def check_permissions(self):
+        if self.permissions is None:
+            return True
+        snapshot = self.permissions.snapshot()
+        if self._screen_permission_rejected:
+            snapshot = dict(snapshot, screen='denied', screen_rejected=True)
+        if all_granted(snapshot):
+            return True
+        LOG.warning('macOS permissions required: %s', snapshot)
+        self.permissions_required.emit(snapshot)
+        return False
+
+    def do_permissions_ready(self):
+        if self.quitting or not self.check_permissions():
+            return
+        # A missing permission consumed the normal one-attempt-per-session guard.
+        # Resume only according to the existing automatic connection preference.
+        self._auto_attempted_session_id = None
+        self.do_poll_sessions()
 
     def do_edit_server(self):
         """Open settings; an active connection keeps running in the background."""
@@ -264,6 +293,10 @@ class Controller(QObject):
         args = session_item.get('recorder_command_args')
         if not isinstance(args, dict) or not args.get('session'):
             return None
+        if not self.check_permissions():
+            return None
+        self._permissions_stop_pending = False
+        self._last_permission_check = time.monotonic()
         args = dict(args)
         args['mic'] = True  # fixed client behavior; no user-facing switch
         factory = self.job_factory or self._default_job
@@ -297,10 +330,19 @@ class Controller(QObject):
         job = self.job
         if job is None:
             return None
+        if (self.permissions is not None and not job.finished
+                and not self._permissions_stop_pending
+                and time.monotonic() - self._last_permission_check >= 5):
+            self._last_permission_check = time.monotonic()
+            if not self.check_permissions():
+                self._permissions_stop_pending = True
+                job.request_stop()
         stats = job.stats()
         self.capture_stats.emit(stats)
         if job.finished:
             result = job.result
+            if self._permissions_stop_pending:
+                result = dict(result or {}, permission_blocked=True)
             LOG.info('capture finished exit_code=%s',
                      result.get('exit_code') if isinstance(result, dict) else result)
             self.job = None
@@ -373,6 +415,7 @@ class MainWindow(QMainWindow):
         self._recommended_dialog = None
         self._force_dialog = None
         self._download_dialog = None
+        self.permissions_dialog = None
         self.updater = updater if updater is not None else Updater(
             controller.store, __version__, parent=self)
         self._app = _qt_app()
@@ -451,6 +494,28 @@ class MainWindow(QMainWindow):
             lambda: controller.run_async(controller.do_start_login))
         self.dashboard_page.connect_clicked.connect(self._start_capture)
         self.dashboard_page.disconnect_clicked.connect(self.controller.do_stop_capture)
+        if controller.permissions is not None:
+            self.permissions_dialog = PermissionsDialog(controller.permissions, self)
+            self.permissions_dialog.prepared.connect(self._permissions_ready)
+            controller.permissions_required.connect(self._on_permissions_required)
+            action = self.tray.menu.addAction('系统权限…')
+            action.triggered.connect(self._open_permissions)
+
+    def _open_permissions(self):
+        if self.permissions_dialog is not None and self.controller.permissions is not None:
+            self.permissions_dialog.present(dict(
+                self.controller.permissions.snapshot(),
+                screen_rejected=self.controller._screen_permission_rejected))
+
+    def _on_permissions_required(self, snapshot):
+        if self.controller.quitting or self.permissions_dialog is None:
+            return
+        self.dashboard_page.set_error('缺少系统权限，请完成授权')
+        self.permissions_dialog.present(snapshot)
+
+    def _permissions_ready(self):
+        self.dashboard_page.set_error('')
+        self.controller.run_async(self.controller.do_permissions_ready)
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -875,6 +940,8 @@ class MainWindow(QMainWindow):
 
     def _prepare_exit(self):
         self._quitting = True
+        if self.permissions_dialog is not None:
+            self.permissions_dialog.close()
         self._close_recommended_dialog()
         self._close_force_dialog()
         self._close_download_dialog()
@@ -992,6 +1059,13 @@ class MainWindow(QMainWindow):
         note = notes.get(code if isinstance(code, int) else -1, '连接已断开')
         if isinstance(result, dict) and result.get('error'):
             note = result['error']
+            if self.controller.permissions is not None:
+                if screen_permission_error(note):
+                    self.controller._screen_permission_rejected = True
+                if not self.controller.check_permissions():
+                    note = '缺少系统权限，请完成授权后重新打开客户端'
+        if isinstance(result, dict) and result.get('permission_blocked'):
+            note = '系统权限已关闭，请完成授权'
         self.dashboard_page.set_error(note)
         if self.controller.state == 'update_required':
             self._maybe_show_forced_dialog()
@@ -1010,7 +1084,7 @@ def run(argv=None):
     LOG.info('gui starting')
     app = QApplication(sys.argv if argv is None else argv)
     app.setWindowIcon(brand_icon())
-    controller = Controller(config_mod.default_store())
+    controller = Controller(config_mod.default_store(), permissions=default_permissions())
     try:
         autostart.set_enabled(config_mod.auto_start_enabled(controller.store))
     except OSError:

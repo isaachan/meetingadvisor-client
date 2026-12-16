@@ -20,6 +20,8 @@ def smoke(app: Path):
         value = json.loads(report.read_text())
         if not (value['frozen'] and value['window_visible'] and value['ca_bundle_present']
                 and value['portaudio_version'] and value['mute_fixture'] == 'false'
+                and set(value.get('permissions', {})) == {'screen', 'microphone', 'accessibility'}
+                and 'unavailable' not in value['permissions'].values()
                 and value['sck_runtime'] == {'event': 'runtime', 'ok': True}):
             raise RuntimeError(f'Frozen runtime smoke failed: {value}')
         return value

@@ -53,6 +53,10 @@ for helper in sck_capture macos_mute; do
         "$root/recorder/src/recorder/audio/$helper.swift" \
         -o "$helpers/$helper"
 done
+xcrun swiftc -O -emit-library -target arm64-apple-macosx15.0 \
+    "$gui/src/gui/macos_permissions.swift" \
+    -Xlinker -install_name -Xlinker '@rpath/libmeetingadvisor_permissions.dylib' \
+    -o "$helpers/libmeetingadvisor_permissions.dylib"
 
 # PyInstaller needs an .icns for the macOS app bundle. Keep every size derived
 # from the shared transparent PNG so Finder and the app switcher match the UI.
@@ -81,6 +85,7 @@ iconutil -c icns "$iconset" -o "$gui/build/MeetingAdvisor.icns"
     --hidden-import recorder.audio.macos_mic \
     --hidden-import recorder.audio.macos_mute \
     --add-binary "$helpers/sck_capture:." --add-binary "$helpers/macos_mute:." \
+    --add-binary "$helpers/libmeetingadvisor_permissions.dylib:." \
     --add-data "$root/assets/icon.png:assets" \
     "$gui/launcher.py"
 

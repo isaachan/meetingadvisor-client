@@ -38,6 +38,11 @@ def run(report_path):
                                '--check-decision', 'false', 'false'],
                               capture_output=True, text=True, timeout=15, check=True)
         report['mute_fixture'] = mute.stdout.strip()
+        from .permissions import KINDS, MacPermissions, STATES
+        permissions = MacPermissions().snapshot()
+        assert set(permissions) == set(KINDS)
+        assert all(status in STATES.values() for status in permissions.values()), permissions
+        report['permissions'] = permissions
     page.close()
     Path(report_path).write_text(json.dumps(report, ensure_ascii=False, indent=2))
     return 0

@@ -11,7 +11,7 @@ import time
 from typing import cast
 
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtGui import QAction, QDesktopServices
 from PySide6.QtWidgets import (QApplication, QMainWindow, QMessageBox,
                                QStackedWidget)
 
@@ -498,7 +498,8 @@ class MainWindow(QMainWindow):
             self.permissions_dialog = PermissionsDialog(controller.permissions, self)
             self.permissions_dialog.prepared.connect(self._permissions_ready)
             controller.permissions_required.connect(self._on_permissions_required)
-            action = self.tray.menu.addAction('系统权限…')
+            action = QAction('系统权限…', self.tray.menu)
+            self.tray.menu.insertAction(self.tray.quit_action, action)
             action.triggered.connect(self._open_permissions)
 
     def _open_permissions(self):

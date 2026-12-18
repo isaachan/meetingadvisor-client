@@ -632,6 +632,39 @@ class AppSmokeTests(unittest.TestCase):
         self.controller.do_poll_sessions()
         self.assertIsNotNone(self.controller.job)
 
+    def test_waiting_displays_and_starts_only_after_running(self):
+        for auto_connect in (False, True):
+            with self.subTest(auto_connect=auto_connect):
+                config_mod.save_auto_connect(self.store, auto_connect)
+                session = self.client.sessions_payload['sessions'][0]
+                args = session['recorder_command_args']
+                session.update(phase='waiting', recorder_command_args=None)
+                self.login_with_stored_token()
+                self.controller.do_poll_sessions()
+                page = self.window.dashboard_page
+                self.assertEqual(page.session['session_id'], 's-1')
+                self.assertEqual(page.status_label.text(), '等待进入目标会议')
+                self.assertEqual(page.orb.color, '#b7c0ca')
+                self.assertEqual(page.orb.toolTip(), '等待进入目标会议')
+                self.assertFalse(page.connect_button.isEnabled())
+                self.assertFalse(self.window.tray.connect_action.isEnabled())
+                self.assertIsNone(self.controller.do_start_capture(session))
+                self.assertIsNone(self.controller.job)
+                session.update(phase='running', recorder_command_args=args)
+                self.controller.do_poll_sessions()
+                self.assertEqual(self.controller.job is not None, auto_connect)
+
+    def test_waiting_and_running_sessions_block_arbitrary_choice(self):
+        config_mod.save_auto_connect(self.store, True)
+        self.client.sessions_payload['sessions'].append({
+            'session_id': 's-waiting', 'phase': 'waiting',
+            'recorder_command_args': None})
+        self.login_with_stored_token()
+        self.controller.do_poll_sessions()
+        self.assertIsNone(self.controller.job)
+        self.assertIsNone(self.window.dashboard_page.session)
+        self.assertIn('多个会话', self.window.dashboard_page.status_label.text())
+
     def test_pause_stops_without_auto_resuming(self):
         config_mod.save_auto_connect(self.store, True)
         self.login_with_stored_token()

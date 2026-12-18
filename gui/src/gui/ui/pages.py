@@ -306,7 +306,9 @@ class DashboardPage(QWidget):
             parts = [session.get('title') or '', session.get('meeting_no') or '']
             self.meeting_label.setText(' · '.join(filter(None, parts)))
             color, label = '#d8645e', '已断开'
-            if session.get('phase') == 'paused':
+            if session.get('phase') == 'waiting':
+                color, label = '#b7c0ca', '等待进入目标会议'
+            elif session.get('phase') == 'paused':
                 label = '会话已暂停'
             elif session.get('phase') == 'draining':
                 label = '会话即将结束'

@@ -6,6 +6,15 @@ from gui.sessions import normalize_sessions
 
 
 class NormalizeTests(unittest.TestCase):
+    def test_waiting_session_is_preserved_without_capture_args(self):
+        session = {'session_id': 's-waiting', 'phase': 'waiting',
+                   'title': '周会', 'meeting_no': '123',
+                   'recorder_command_args': None}
+        snapshot = normalize_sessions({'user': {'open_id': 'ou_A'},
+                                       'sessions': [session]})
+        self.assertEqual(len(snapshot['sessions']), 1)
+        self.assertEqual(snapshot['sessions'][0], {**session, 'started_at': None})
+
     def test_happy_path(self):
         payload = {'user': {'open_id': 'ou_A', 'name': 'Kai Han',
                             'email': 'k@nio.com'},

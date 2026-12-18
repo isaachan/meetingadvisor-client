@@ -6,7 +6,7 @@ started_at, recorder_command_args|null}].
 """
 from .api import NetworkError
 
-KNOWN_PHASES = ('running', 'paused', 'draining')  # v2: paused 可见、无采集参数
+KNOWN_PHASES = ('waiting', 'running', 'paused', 'draining')
 ARGS_KEYS = {'session', 'event', 'url', 'token', 'mic'}
 
 

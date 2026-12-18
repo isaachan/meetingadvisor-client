@@ -1,5 +1,7 @@
 # 待办
 
+- [x] **T66 · 显示 advisor waiting 会话状态**：对齐 API v2.24，保留 waiting 会话并以灰色显示「等待进入目标会议」，禁用采集；新增 3 项回归覆盖解析、转为 running 后的自动连接偏好与多会话保护。GUI 236 项单测、ruff、pyright 通过。
+
 - [x] **T65 · 标准 macOS 权限检查与授权引导**：见 [实施与验证](docs/plans/2026-12-16-macos-permissions.md)。启动和录音前实时检查三项权限，录音期间每 5 秒复查；缺失/未知时阻止或停止录音并显示授权窗口，真实 SCK 拒绝覆盖过时预检，授权完成按原自动连接偏好恢复。新增 15 项回归；GUI 233、recorder 74、Monterey 41 项及三模块 ruff/pyright、原生编译通过。正式包与目标机交互验收单独记录。
 
 - [x] **T64 · 修正并验证 macOS 正式构建**：本地正式构建发现 PyInstaller plist 未生成 CFBundleVersion；两种 macOS 包显式写入并校验版本字段，发布的 Monterey 检查与打包复用同一 runner，减少重复排队；修复后重新构建三包。

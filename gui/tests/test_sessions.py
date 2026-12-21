@@ -13,7 +13,7 @@ class NormalizeTests(unittest.TestCase):
         snapshot = normalize_sessions({'user': {'open_id': 'ou_A'},
                                        'sessions': [session]})
         self.assertEqual(len(snapshot['sessions']), 1)
-        self.assertEqual(snapshot['sessions'][0], {**session, 'started_at': None})
+        self.assertEqual(snapshot['sessions'][0], {**session, 'started_at': None, 'activation': 'manual'})
 
     def test_happy_path(self):
         payload = {'user': {'open_id': 'ou_A', 'name': 'Kai Han',

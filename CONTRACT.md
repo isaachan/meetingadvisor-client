@@ -6,7 +6,7 @@
 
 | 契约 | 目标版本 | 内容 |
 |---|---|---|
-| [CONTRACT_ADVISOR_API](https://github.com/isaachan/meetingadvisor/blob/main/docs/contracts/CONTRACT_ADVISOR_API.md) | v2.24+ | §8 GUI 面：`/gui/login/start`·`/gui/login/poll`·`/gui/sessions`·`/gui/logout`；waiting 等待绑定、禁止采集；§8.5 版本门 `X-Client-Version` → 426 |
+| [CONTRACT_ADVISOR_API](https://github.com/isaachan/meetingadvisor/blob/main/docs/contracts/CONTRACT_ADVISOR_API.md) | v2.25+ | §8 GUI 面与 §14 自动上线：会话 activation、自动会话本机在会时退避重连与提示；waiting 禁止采集；§8.5 版本门 `X-Client-Version` → 426 |
 | [CONTRACT_AUTH](https://github.com/isaachan/meetingadvisor/blob/main/docs/contracts/CONTRACT_AUTH.md) | v1.2+ | 发现式登录 `intent:"gui:login"` 与 `GET /authorize/status` |
 | [CONTRACT_RECORDER_STREAM](https://github.com/isaachan/meetingadvisor/blob/main/docs/contracts/CONTRACT_RECORDER_STREAM.md) | v1.2 | WS ingest、流令牌、序列/续传/`stream_end` |
 

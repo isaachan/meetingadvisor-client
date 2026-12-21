@@ -44,5 +44,6 @@ def _normalize_item(item):
             'meeting_no': item.get('meeting_no') or '',
             'title': item.get('title') or session_id,
             'phase': phase,
+            'activation': 'auto' if item.get('activation') == 'auto' else 'manual',
             'started_at': item.get('started_at'),
             'recorder_command_args': args}

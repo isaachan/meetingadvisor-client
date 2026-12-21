@@ -23,6 +23,7 @@ from .api import ApiError, GuiApiClient, NetworkError
 from .login import LoginFlow
 from .permissions import all_granted, default_permissions, screen_permission_error
 from .sessions import normalize_sessions
+from .auto_online import AutoReconnect, LocalMeetingPresence
 from .ui.pages import DashboardPage, LoginPage, SettingsDialog
 from .ui.permissions import PermissionsDialog
 from .ui.tray import IDLE_COLOR, TrayIcon, brand_icon
@@ -59,15 +60,19 @@ class Controller(QObject):
     capture_stats = Signal(dict)        # CaptureJob.stats()
     capture_finished = Signal(dict)     # CaptureJob.result
     permissions_required = Signal(dict)
+    auto_online_started = Signal(dict)
 
     def __init__(self, store, *, client_factory=None, job_factory=None,
-                 capture_out_root=None, permissions=None, parent=None):
+                 capture_out_root=None, permissions=None, local_presence=None, parent=None):
         super().__init__(parent)
         self.store = store
         self.client_factory = client_factory or (lambda: GuiApiClient(self.server_url))
         self.job_factory = job_factory
         self.capture_out_root = capture_out_root
         self.permissions = permissions
+        self.local_presence = local_presence if local_presence is not None else LocalMeetingPresence()
+        self.auto_reconnect = AutoReconnect()
+        self._auto_notified_session_id = None
         self._screen_permission_rejected = False
         self._permissions_stop_pending = False
         self._last_permission_check = 0.0
@@ -235,10 +240,15 @@ class Controller(QObject):
             self._auto_attempted_session_id = None
         elif (config_mod.auto_connect_enabled(self.store) and
               sessions[0]['phase'] == 'running' and self.job is None and
-              self.state in ('listing', 'capturing') and
-              self._auto_attempted_session_id != sessions[0]['session_id']):
-            self._auto_attempted_session_id = sessions[0]['session_id']
-            self.do_start_capture(sessions[0])
+              self.state in ('listing', 'capturing')):
+            selected = sessions[0]
+            if selected.get('activation') == 'auto':
+                if self.auto_reconnect.ready(selected['session_id']) and self.local_presence():
+                    self.auto_reconnect.attempted()
+                    self.do_start_capture(selected)
+            elif self._auto_attempted_session_id != selected['session_id']:
+                self._auto_attempted_session_id = selected['session_id']
+                self.do_start_capture(selected)
         return snapshot
 
     def _auto_stop_ended_session(self, snapshot):
@@ -271,6 +281,7 @@ class Controller(QObject):
             except (ApiError, NetworkError):
                 pass
         config_mod.clear_device_token(self.store)
+        self.stop_presence()
         self.token = None
         self._start_login()
 
@@ -319,7 +330,15 @@ class Controller(QObject):
         LOG.info('capture started')
         self._enter('capturing')
         self.capture_started.emit(session_item)
+        if (session_item.get('activation') == 'auto'
+                and self._auto_notified_session_id != session_item['session_id']):
+            self._auto_notified_session_id = session_item['session_id']
+            self.auto_online_started.emit(session_item)
         return job
+
+    def stop_presence(self):
+        if isinstance(self.local_presence, LocalMeetingPresence):
+            self.local_presence.stop()
 
     def do_stop_capture(self):
         job = self.job
@@ -338,6 +357,8 @@ class Controller(QObject):
                 self._permissions_stop_pending = True
                 job.request_stop()
         stats = job.stats()
+        if any(source.get('connected') for source in stats.get('sources', {}).values()):
+            self.auto_reconnect.connected()
         self.capture_stats.emit(stats)
         if job.finished:
             result = job.result
@@ -484,6 +505,8 @@ class MainWindow(QMainWindow):
         controller.sessions_updated.connect(self.dashboard_page.update_sessions)
         controller.offline_changed.connect(self.dashboard_page.set_offline)
         controller.capture_started.connect(self.dashboard_page.start_run)
+        controller.auto_online_started.connect(lambda session: self.tray.tray.showMessage(
+            '会参谋', '已自动上线《' + str(session.get('title') or session['meeting_no']) + '》'))
         controller.capture_stats.connect(self.dashboard_page.update_stats)
         controller.capture_finished.connect(self._on_capture_finished)
         controller.update_required.connect(self._on_update_required)
@@ -941,6 +964,7 @@ class MainWindow(QMainWindow):
 
     def _prepare_exit(self):
         self._quitting = True
+        self.controller.stop_presence()
         if self.permissions_dialog is not None:
             self.permissions_dialog.close()
         self._close_recommended_dialog()

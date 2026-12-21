@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 
 from gui import __version__, config
 from gui.app import Controller, MainWindow
+from gui.auto_online import LocalMeetingPresence
 from gui.capture import CaptureJob
 from gui.ui.tray import brand_icon
 from gui.update import Updater
@@ -105,6 +106,8 @@ class MontereyController(Controller):
         self.inventory = inventory or NativeInventory(microphone=self.microphone)
         kwargs.setdefault('job_factory', make_job_factory(store, self.inventory))
         kwargs.setdefault('capture_out_root', data_root() / 'recorder/audio')
+        kwargs.setdefault('local_presence', LocalMeetingPresence(detector_factory=lambda:
+            MacFeishuMuteDetector(binary=helper_path('monterey_mute'))))
         super().__init__(store, **kwargs)
 
     def do_start_capture(self, session_item):

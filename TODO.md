@@ -1,5 +1,7 @@
 # 待办
 
+- [x] **T68 · T77 自动会话重连与本地提示**（2026-12-21）：对齐 advisor API v2.25，保留 activation；自动会话在唯一 running、本机飞书在会且自动连接偏好开启时退避重连，首次连接显示提示；手动行为保留，Monterey 使用独立 helper。GUI 242、recorder 74、Monterey 41 项单测、三模块 ruff/pyright 与原生 helper 验证通过。实现与验证见 [计划](docs/plans/2026-12-21-auto-online.md)。
+
 - [x] **T67 · 调整右键菜单末尾顺序**：将「系统权限」插入「退出」前，确保「退出」为最后一项；有/无权限入口的菜单顺序检查、GUI 236 项单测及 ruff、pyright 通过。本次不发版。
 
 - [x] **T66 · 显示 advisor waiting 会话状态**：对齐 API v2.24，保留 waiting 会话并以灰色显示「等待进入目标会议」，禁用采集；新增 3 项回归覆盖解析、转为 running 后的自动连接偏好与多会话保护。GUI 236 项单测、ruff、pyright 通过。

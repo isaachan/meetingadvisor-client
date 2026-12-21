@@ -1,10 +1,6 @@
 name: GUI release
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "gui/pyproject.toml"
   workflow_dispatch:
 
 permissions:

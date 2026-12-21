@@ -11,7 +11,7 @@ description: Use when the user asks to 发布客户端 / 发 gui 版 / 发版 / 
 
 - 版本唯一来源是 `gui/pyproject.toml`；任何改动交付时三个包从同一提交一起 bump、一起发版，不独立发布；
 - 版本说明唯一来源是 `release-notes/gui-vX.Y.Z.md`，workflow 用它作为 GitHub release body；
-- push 到 `main` 且 `gui/pyproject.toml` 变化时，GitHub Actions `GUI release` 先跑 `quality` 门槛，再构建 Windows、标准 macOS、Monterey 三个包并创建 `gui-vX.Y.Z` release；
+- `GUI release` 只能人工 `workflow_dispatch` 触发（禁止 push/tag/schedule 自动触发）；触发后先跑 `quality` 门槛，再构建 Windows、标准 macOS、Monterey 三个包并创建 `gui-vX.Y.Z` release；
 - 产物包含 `MeetingAdvisor-windows-x64-vX.Y.Z.exe`、`MeetingAdvisor-macos-arm64-vX.Y.Z.zip`、`MeetingAdvisorMonterey-macos-arm64-vX.Y.Z.zip` 和 `latest.json`；
 - `latest.json` 只含 `version`/`assets`/`notes_url`，**不含 `min_supported`**。
 
@@ -122,22 +122,23 @@ done
 
 规则：任何一项失败都停止，修复后重新提交并重跑，保证被测的树就是被 push/被 tag 的树。不要以“CI 会跑”为由跳过。
 
-### 6. push 触发构建
+### 6. push 并人工触发构建
 
 ```bash
 git fetch origin
 git rev-list --left-right --count origin/main...HEAD   # behind 必须为 0
 git push origin main
+gh workflow run "GUI release" --repo isaachan/meetingadvisor-client --ref main
 ```
 
-push 后 `GUI release` 由 `gui/pyproject.toml` 路径触发，`check → quality → build → release`。**不要**同时改 `latest.json` 或加 `min_supported`。
+`GUI release` 只由人工 `workflow_dispatch` 触发，push 本身不会启动发布；触发后走 `check → quality → build → release`。**不要**同时改 `latest.json` 或加 `min_supported`。
 
 ### 7. 观察 workflow
 
 ```bash
 sleep 5
 RUN_ID=$(gh run list -R isaachan/meetingadvisor-client --workflow "GUI release" \
-  --limit 1 --json databaseId --jq '.[0].databaseId')
+  --event workflow_dispatch --limit 1 --json databaseId --jq '.[0].databaseId')
 gh run watch "$RUN_ID" -R isaachan/meetingadvisor-client --exit-status
 ```
 

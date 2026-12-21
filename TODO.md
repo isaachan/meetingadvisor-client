@@ -1,5 +1,7 @@
 # 待办
 
+- [x] **T69 · 在 `AGENTS.md` 增加服务端变更约束**（2026-12-21）：新增「服务端变更」一节，明确禁止在本仓或本地副本直接改服务端代码，须写成 `docs/plans/YYYY-MM-DD-<topic>-server.md` 文档后由开发者转交服务端团队/Agent 实现，客户端待契约 bump 后再适配。
+
 - [x] **T68 · T77 自动会话重连与本地提示**（2026-12-21）：对齐 advisor API v2.25，保留 activation；自动会话在唯一 running、本机飞书在会且自动连接偏好开启时退避重连，首次连接显示提示；手动行为保留，Monterey 使用独立 helper。GUI 242、recorder 74、Monterey 41 项单测、三模块 ruff/pyright 与原生 helper 验证通过。实现与验证见 [计划](docs/plans/2026-12-21-auto-online.md)。
 
 - [x] **T67 · 调整右键菜单末尾顺序**：将「系统权限」插入「退出」前，确保「退出」为最后一项；有/无权限入口的菜单顺序检查、GUI 236 项单测及 ruff、pyright 通过。本次不发版。

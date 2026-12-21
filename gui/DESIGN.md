@@ -97,12 +97,12 @@ GUI                    advisor /gui                auth                     飞�
 ```json
 {"user": {"open_id": "ou_A", "name": "Kai Han", "email": "kai.han@nio.com"},
  "sessions": [{"session_id": "s-3f9c", "meeting_no": "123456789", "title": "周会",
-   "phase": "recording", "started_at": "…",
+   "phase": "running", "started_at": "…",
    "recorder_command_args": {"session": "s-3f9c", "event": "cal_x/evt_y",
      "url": "ws://server:8400/ingest", "token": "st-xxx", "mic": false}}]}
 ```
 
-- 会话集：`recording`（含完整 args，可启动）+ `draining`（`recorder_command_args` 为 `null`，GUI 置灰展示"排空中"）；按 `started_at` 倒序。
+- 会话集（已按 CONTRACT_ADVISOR_API §8.3 同步）：本人全部非 ended 会话，按 `started_at` 倒序——`waiting`（参数 `null`，展示“等待进入目标会议”）、`running`（含完整 args，可连接）、`paused`（`recorder_command_args` 为 `null`，展示“会话已暂停”，不自动重连）、`draining`（`null`，展示“会话即将结束”）。
 - 流令牌暴露面说明：`st-xxx` 本就要下发 laptop 内存（与 bot 渲染命令给小A 同级受信面，v1 接受并记入 §9 风险表）。
 
 ### 5.2 CONTRACT_AUTH v1.2 —— 发现式登录与 state 查询
@@ -156,9 +156,9 @@ boot → 无 device_token：链接登录 → 单会话主页
 
 - 复用 recorder：按 `recorder_command_args` 构造 `SwiftLoopbackSource`（+ `MicSource` 当 `mic:true`）→ `CaptureSession` → 每源 `SourceUplink`；重连/重传/gap/退出码语义全部继承（CONTRACT_RECORDER_STREAM v1 不变）。
 - 上报：每 1–2s 快照每源 `sent/acked/buffered/reconnects/drops` + 连接状态 → Qt 信号 → 主页状态。
-- 停止：UI「停止采集」→ 置停止事件 → 干净 `stream_end` → 等 `stopped`（有界超时）；Cmd-Q 采集中按 D7 无需确认、干净停止后退出。
-- 会话侧结束：轮询见 `draining/ended` 或 uplink 收 `session_ended`/`bad_token` → 自动停止采集回主页，界面提示原因。
-- 错误映射（uplink 退出码 → UI 文案）：2 →「会话已失效，请回飞书重新入会」；3 →「连接不可恢复」；130 → 视为手动中断回主页。
+- 停止：UI「断开」→ 置停止事件 → 干净 `stream_end` → 等 `stopped`（有界超时）；Cmd-Q 采集中按 D7 无需确认、干净停止后退出。
+- 会话侧结束：轮询见 `paused/draining/ended` 或 uplink 收 `session_ended`/`bad_token` → 自动停止采集回主页，界面提示原因。
+- 错误映射（uplink 退出码 → UI 文案）：2 →「会话已失效，请回飞书重新上线」；3 →「连接失败，请稍后重试」；130 →「连接已中断」，视为手动中断回主页。
 
 ### 6.4 UI（2026-11-19 修订）
 

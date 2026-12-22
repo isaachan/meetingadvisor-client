@@ -2,7 +2,7 @@
 
 - [x] **T78.1 · 桌面通知客户端接入（API/配置/状态与游标）**：见[计划](docs/plans/desktop-notify/CLIENT.md)。对齐契约 v2.26 §8.7，新增 `/gui/notifications` 客户端与本地通知历史/游标/去重/暂停开关状态，处理 401/400/404/426/网络错误与满页续拉；30 项相关单测、ruff/pyright 通过。
 - [x] **T78.2 · 桌面通知弹窗、托盘历史与设置开关**：见[计划](docs/plans/desktop-notify/CLIENT.md)。新增 reply 贴边卡片与状态 toast（macOS 原生属性按平台隔离、非激活/跨全屏）、托盘「最近通知」与「暂停桌面弹出」、设置页开关及轮询接入；GUI 102 项单测、Monterey 41 项单测及两模块 ruff/pyright 通过。
-- [ ] **T78.3 · 桌面通知文档与回归验证**：见[计划](docs/plans/desktop-notify/CLIENT.md)。更新 README/CONTRACT 目标版本与平台/验收说明，跑全量单测、ruff、pyright。
+- [x] **T78.3 · 桌面通知文档与回归验证**：见[计划](docs/plans/desktop-notify/CLIENT.md)。更新 README/CONTRACT 目标版本与平台/验收说明，GUI 280 项、Monterey 41 项单测及两模块 ruff/pyright 通过；macOS 全屏真机交互待验收。
 
 - [x] **T77 · 每小时重试因 macOS runner 容量失败的发版**：新增 `GUI release retry` 定时 workflow（每小时整点，亦支持手动触发），仅重跑已由人工 `workflow_dispatch` 触发且确认因托管 runner 未分配而取消的 `GUI release`，不自动发起新版本；AGENTS 同步说明该边界。
 - [x] **T76 · 采集中开启诊断时补齐当前采集**（2026-12-22）：见[计划](docs/plans/2026-12-22-passive-diagnostics.md)。诊断启用时若已有采集任务，立即记录当前会话开始与统计，确保导出包含该会话上下文；文档注明 SCK 侧统计从下一次采集生效。GUI 255 项单测、ruff/pyright 通过。

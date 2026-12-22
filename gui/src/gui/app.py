@@ -8,6 +8,7 @@ import logging
 import sys
 import threading
 import time
+from pathlib import Path
 from typing import cast
 
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer, QUrl, Signal
@@ -19,6 +20,7 @@ from . import __version__
 from . import autostart
 from . import config as config_mod
 from . import diagnostics as diagnostics_mod
+from . import notifications as notifications_mod
 from . import platforms
 from .api import ApiError, GuiApiClient, NetworkError
 from .login import LoginFlow
@@ -63,10 +65,14 @@ class Controller(QObject):
     permissions_required = Signal(dict)
     auto_online_started = Signal(dict)
     diagnostics_changed = Signal(bool, bool)  # enabled, has exportable session
+    notification_popup = Signal(dict)
+    notifications_changed = Signal(list)
+    notification_pause_changed = Signal(bool)
 
     def __init__(self, store, *, client_factory=None, job_factory=None,
                  capture_out_root=None, permissions=None, local_presence=None,
-                 diagnostics=None, diagnostics_root=None, log_dir=None, parent=None):
+                 diagnostics=None, diagnostics_root=None, log_dir=None,
+                 notifications_root=None, parent=None):
         super().__init__(parent)
         self.store = store
         self.client_factory = client_factory or (lambda: GuiApiClient(self.server_url))
@@ -84,6 +90,10 @@ class Controller(QObject):
                 capture_root=capture_out_root or platforms.capture_root(),
                 log_dir=log_dir)
         self.diagnostics = diagnostics
+        history_path = (Path(notifications_root) / notifications_mod.HISTORY_FILENAME
+                        if notifications_root is not None else None)
+        self.notification_store = notifications_mod.NotificationStore(history_path)
+        self._notifications_supported = True
         self.auto_reconnect = AutoReconnect()
         self._auto_notified_session_id = None
         self._screen_permission_rejected = False
@@ -166,6 +176,7 @@ class Controller(QObject):
             self._enter('listing')
             return value
         config_mod.clear_device_token(self.store)
+        self._clear_notifications_state()
         self.token = None
         self._start_login()
         return value
@@ -216,6 +227,7 @@ class Controller(QObject):
             config_mod.save_device_token(self.store, event['device_token'])
             self.token = event['device_token']
             self.flow = None
+            self._notifications_supported = True
             self._enter('listing')
         return event
 
@@ -234,6 +246,7 @@ class Controller(QObject):
                 LOG.warning('device token rejected; returning to login')
                 self.do_stop_capture()
                 config_mod.clear_device_token(self.store)
+                self._clear_notifications_state()
                 self.token = None
                 self._start_login()
                 return None
@@ -298,9 +311,126 @@ class Controller(QObject):
             except (ApiError, NetworkError):
                 pass
         config_mod.clear_device_token(self.store)
+        self._clear_notifications_state()
         self.stop_presence()
         self.token = None
         self._start_login()
+
+    # -- desktop notifications (T78) -------------------------------------------
+
+    def notifications_history(self):
+        return self.notification_store.history()
+
+    def do_set_notifications_paused(self, enabled):
+        enabled = bool(enabled)
+        config_mod.save_notification_paused(self.store, enabled)
+        self.notification_pause_changed.emit(enabled)
+        return enabled
+
+    def _clear_notifications_state(self):
+        config_mod.clear_notification_cursor(self.store)
+        self.notification_store.clear()
+        self.notifications_changed.emit([])
+
+    def _disable_notifications(self, reason):
+        if self._notifications_supported:
+            self._notifications_supported = False
+            LOG.info('desktop notifications disabled: %s', reason)
+
+    def _handle_notification_auth_error(self, exc):
+        if exc.code == 'bad_token':
+            LOG.warning('device token rejected; returning to login')
+            self.do_stop_capture()
+            config_mod.clear_device_token(self.store)
+            self._clear_notifications_state()
+            self.token = None
+            self._start_login()
+            return True
+        if exc.code == 'upgrade_required':
+            self.enter_update_required({'min_supported': exc.min_supported})
+            return True
+        return False
+
+    def do_poll_notifications(self):
+        """Pull the desktop notification feed, updating history and cursor."""
+        if self.token is None or not self._notifications_supported:
+            return None
+        if self.client is None:
+            self._connect()
+        client = self.client
+        assert client is not None
+        token = self.token
+        after = config_mod.notification_cursor(self.store)
+        retried_bad_cursor = False
+        popped_all: list[dict] = []
+        paused = config_mod.notification_paused(self.store)
+        for _page in range(notifications_mod.MAX_PAGES_PER_POLL):
+            requested_after = after
+            try:
+                payload = client.notifications(
+                    token, after=after,
+                    limit=notifications_mod.DEFAULT_PAGE_LIMIT)
+            except ApiError as exc:
+                if self._handle_notification_auth_error(exc):
+                    return None
+                if exc.status == 404:
+                    self._disable_notifications('server endpoint unavailable')
+                    return None
+                bad_cursor = exc.status == 400 or exc.code == 'bad_message'
+                if bad_cursor and after is not None and not retried_bad_cursor:
+                    retried_bad_cursor = True
+                    after = None
+                    config_mod.clear_notification_cursor(self.store)
+                    continue
+                if bad_cursor:
+                    self._disable_notifications('invalid notification cursor')
+                    return None
+                if not self.offline:
+                    LOG.warning('notification poll failed: %s', exc)
+                return None
+            except NetworkError as exc:
+                if not self.offline:
+                    LOG.warning('notification poll failed: %s', exc)
+                return None
+
+            raw_events = payload.get('notifications')
+            if not isinstance(raw_events, list):
+                LOG.warning('notification payload missing list')
+                return None
+            events: list[dict] = []
+            for item in raw_events:
+                event = notifications_mod.normalize_notification(item)
+                if event is not None:
+                    events.append(event)
+            last_cursor = None
+            for event in events:
+                cursor = event.get('cursor')
+                if isinstance(cursor, str) and cursor:
+                    last_cursor = cursor
+            next_cursor = payload.get('next_cursor')
+            if not isinstance(next_cursor, str) or not next_cursor:
+                next_cursor = last_cursor
+            page_popped: list[dict] = []
+            changed = False
+            for event in events:
+                if self.notification_store.add(event):
+                    changed = True
+                    if event['popup'] and not paused:
+                        page_popped.append(event)
+            self.notification_store.persist()
+            if next_cursor:
+                config_mod.save_notification_cursor(self.store, next_cursor)
+                after = next_cursor
+            if changed:
+                self.notifications_changed.emit(self.notification_store.history())
+            for event in page_popped:
+                self.notification_popup.emit(event)
+                popped_all.append(event)
+            if len(raw_events) < notifications_mod.DEFAULT_PAGE_LIMIT:
+                break
+            if after is None or after == requested_after:
+                break
+        return popped_all
 
     # -- passive diagnostics (T73-T75) -----------------------------------------
 

@@ -47,6 +47,9 @@ class FakeGuiServer:
         self.device_codes = {}
         self.bearer = None  # expected Authorization value for protected routes
         self.session_payload = {'user': {'open_id': 'ou_A'}, 'sessions': []}
+        self.notifications_payload = {'notifications': [], 'next_cursor': None}
+        self.notifications_status = 200
+        self.notifications_requests = []
         self.requests = []
         self.versions = []
         self.force_426 = False
@@ -94,6 +97,20 @@ class _Handler(BaseHTTPRequestHandler):
             else:
                 self._reply(404, {'error': {'code': 'unknown_device',
                                             'message': 'nope'}})
+            return
+        if parsed.path == '/gui/notifications':
+            impl.requests.append(('notifications', self.headers.get('Authorization')))
+            impl.notifications_requests.append((query.get('after', [None])[0],
+                                                query.get('limit', [None])[0]))
+            if impl.notifications_status != 200:
+                self._reply(impl.notifications_status,
+                            {'error': {'code': 'bad_message', 'message': 'x'}})
+                return
+            if impl.bearer is not None and \
+                    self.headers.get('Authorization') != 'Bearer ' + impl.bearer:
+                self._reply(401, {'error': {'code': 'bad_token', 'message': 'x'}})
+                return
+            self._reply(200, impl.notifications_payload)
             return
         if parsed.path == '/gui/sessions':
             impl.requests.append(('sessions', self.headers.get('Authorization')))
@@ -189,6 +206,31 @@ class ApiClientTests(unittest.TestCase):
             self.client.sessions('dt-forged')
         self.assertEqual((ctx.exception.status, ctx.exception.code),
                          (401, 'bad_token'))
+
+    def test_notifications_query_and_bearer(self):
+        self.server.bearer = 'dt-good'
+        self.server.notifications_payload = {
+            'notifications': [{'id': 'n1', 'text': 'hi'}],
+            'next_cursor': 'c2'}
+        payload = self.client.notifications('dt-good', after='c1', limit=50)
+        self.assertEqual(payload['next_cursor'], 'c2')
+        self.assertEqual(self.server.notifications_requests[-1], ('c1', '50'))
+        self.assertEqual(self.server.requests[-1],
+                         ('notifications', 'Bearer dt-good'))
+        self.client.notifications('dt-good')
+        self.assertEqual(self.server.notifications_requests[-1], (None, '50'))
+
+    def test_notifications_bad_token_and_bad_message(self):
+        self.server.bearer = 'dt-good'
+        with self.assertRaises(ApiError) as ctx:
+            self.client.notifications('dt-forged')
+        self.assertEqual((ctx.exception.status, ctx.exception.code),
+                         (401, 'bad_token'))
+        self.server.notifications_status = 400
+        with self.assertRaises(ApiError) as ctx:
+            self.client.notifications('dt-good', after='bad')
+        self.assertEqual((ctx.exception.status, ctx.exception.code),
+                         (400, 'bad_message'))
 
     def test_logout(self):
         result = self.client.logout('dt-x')

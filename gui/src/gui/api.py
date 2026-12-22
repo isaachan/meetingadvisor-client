@@ -109,6 +109,13 @@ class GuiApiClient:
     def sessions(self, device_token):
         return self._call('GET', '/gui/sessions', token=device_token)
 
+    def notifications(self, device_token, *, after=None, limit=50):
+        query = {'limit': str(limit)}
+        if after is not None:
+            query['after'] = after
+        return self._call('GET', '/gui/notifications?' + parse.urlencode(query),
+                          token=device_token)
+
     def logout(self, device_token):
         return self._call('POST', '/gui/logout', body={}, token=device_token)
 

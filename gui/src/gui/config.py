@@ -26,6 +26,8 @@ KEY_TRAY_HINT_SHOWN = 'tray_hint_shown'
 KEY_LEGACY_MIGRATED = 'legacy_migrated'
 KEY_DEFERRED_VERSION = 'deferred_update_version'
 KEY_DIAGNOSTICS_ENABLED = 'diagnostics_enabled'
+KEY_NOTIFICATION_CURSOR = 'notification_cursor'
+KEY_NOTIFICATION_PAUSED = 'notification_paused'
 
 # 首开免配置：未显式保存过地址时使用的默认会参谋服务器（docs/DEPLOYMENT.md）。
 DEFAULT_SERVER_URL = 'http://meetingadvisor-admin.nioint.com'
@@ -293,3 +295,26 @@ def save_deferred_version(store, version):
 
 def clear_deferred_version(store):
     store.delete(KEY_DEFERRED_VERSION)
+
+
+def notification_paused(store):
+    """Whether desktop popups are paused locally (default: not paused)."""
+    return store.get(KEY_NOTIFICATION_PAUSED) == 'true'
+
+
+def save_notification_paused(store, paused):
+    store.set(KEY_NOTIFICATION_PAUSED, 'true' if paused else 'false')
+
+
+def notification_cursor(store):
+    return store.get(KEY_NOTIFICATION_CURSOR) or None
+
+
+def save_notification_cursor(store, cursor):
+    if not isinstance(cursor, str) or not cursor:
+        raise ValueError('notification cursor required')
+    store.set(KEY_NOTIFICATION_CURSOR, cursor)
+
+
+def clear_notification_cursor(store):
+    store.delete(KEY_NOTIFICATION_CURSOR)

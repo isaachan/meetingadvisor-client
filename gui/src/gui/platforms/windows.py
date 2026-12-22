@@ -30,6 +30,12 @@ def log_root() -> Path:
     return root / 'gui' / 'logs'
 
 
+def diagnostics_root() -> Path:
+    base = os.environ.get('LOCALAPPDATA')
+    root = Path(base) if base else Path.home() / 'AppData' / 'Local'
+    return root / 'gui' / 'diagnostics'
+
+
 def update_root() -> Path:
     base = os.environ.get('LOCALAPPDATA')
     root = Path(base) if base else Path.home() / 'AppData' / 'Local'

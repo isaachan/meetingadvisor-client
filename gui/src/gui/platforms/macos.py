@@ -29,6 +29,10 @@ def log_root() -> Path:
     return Path.home() / 'Library' / 'Application Support' / 'gui' / 'logs'
 
 
+def diagnostics_root() -> Path:
+    return Path.home() / 'Library' / 'Application Support' / 'gui' / 'diagnostics'
+
+
 def update_root() -> Path:
     return Path.home() / 'Library' / 'Application Support' / 'gui' / 'updates'
 

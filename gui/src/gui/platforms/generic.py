@@ -30,6 +30,10 @@ def log_root() -> Path:
     return Path.home() / '.local' / 'state' / 'gui' / 'logs'
 
 
+def diagnostics_root() -> Path:
+    return Path.home() / '.local' / 'state' / 'gui' / 'diagnostics'
+
+
 def update_root() -> Path:
     return Path.home() / '.local' / 'state' / 'gui' / 'updates'
 

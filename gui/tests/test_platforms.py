@@ -16,6 +16,8 @@ class PlatformPolicyTests(unittest.TestCase):
                              Path('/tmp/localappdata/gui/recorder/audio'))
             self.assertEqual(platforms.log_root(),
                              Path('/tmp/localappdata/gui/logs'))
+            self.assertEqual(platforms.diagnostics_root(),
+                             Path('/tmp/localappdata/gui/diagnostics'))
             self.assertEqual(platforms.update_root(),
                              Path('/tmp/localappdata/gui/updates'))
 
@@ -26,6 +28,8 @@ class PlatformPolicyTests(unittest.TestCase):
                              Path.home() / 'AppData/Local/gui/recorder/audio')
             self.assertEqual(platforms.log_root(),
                              Path.home() / 'AppData/Local/gui/logs')
+            self.assertEqual(platforms.diagnostics_root(),
+                             Path.home() / 'AppData/Local/gui/diagnostics')
             self.assertEqual(platforms.update_root(),
                              Path.home() / 'AppData/Local/gui/updates')
 
@@ -36,6 +40,8 @@ class PlatformPolicyTests(unittest.TestCase):
                              Path.home() / 'Library/Application Support/gui/recorder/audio')
             self.assertEqual(platforms.log_root(),
                              Path.home() / 'Library/Application Support/gui/logs')
+            self.assertEqual(platforms.diagnostics_root(),
+                             Path.home() / 'Library/Application Support/gui/diagnostics')
             self.assertEqual(platforms.update_root(),
                              Path.home() / 'Library/Application Support/gui/updates')
 
@@ -46,6 +52,8 @@ class PlatformPolicyTests(unittest.TestCase):
                              Path.home() / '.local/state/gui/recorder/audio')
             self.assertEqual(platforms.log_root(),
                              Path.home() / '.local/state/gui/logs')
+            self.assertEqual(platforms.diagnostics_root(),
+                             Path.home() / '.local/state/gui/diagnostics')
             self.assertEqual(platforms.update_root(),
                              Path.home() / '.local/state/gui/updates')
 

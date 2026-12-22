@@ -30,6 +30,11 @@ def log_root() -> Path:
     return _impl().log_root()
 
 
+def diagnostics_root() -> Path:
+    """Private local folder for passive diagnostic sessions."""
+    return _impl().diagnostics_root()
+
+
 def update_root() -> Path:
     """Where downloaded update archives are staged (not the install dir)."""
     return _impl().update_root()

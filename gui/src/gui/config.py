@@ -25,6 +25,7 @@ KEY_AUTO_START = 'auto_start'
 KEY_TRAY_HINT_SHOWN = 'tray_hint_shown'
 KEY_LEGACY_MIGRATED = 'legacy_migrated'
 KEY_DEFERRED_VERSION = 'deferred_update_version'
+KEY_DIAGNOSTICS_ENABLED = 'diagnostics_enabled'
 
 # 首开免配置：未显式保存过地址时使用的默认会参谋服务器（docs/DEPLOYMENT.md）。
 DEFAULT_SERVER_URL = 'http://meetingadvisor-admin.nioint.com'
@@ -269,6 +270,14 @@ def save_device_token(store, token):
 
 def clear_device_token(store):
     store.delete(KEY_DEVICE_TOKEN)
+
+
+def diagnostics_enabled(store):
+    return store.get(KEY_DIAGNOSTICS_ENABLED) == 'true'
+
+
+def save_diagnostics_enabled(store, enabled):
+    store.set(KEY_DIAGNOSTICS_ENABLED, 'true' if enabled else 'false')
 
 
 def deferred_version(store):

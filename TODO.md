@@ -1,5 +1,6 @@
 # 待办
 
+- [x] **T77 · 每小时重试因 macOS runner 容量失败的发版**：新增 `GUI release retry` 定时 workflow（每小时整点，亦支持手动触发），仅重跑已由人工 `workflow_dispatch` 触发且确认因托管 runner 未分配而取消的 `GUI release`，不自动发起新版本；AGENTS 同步说明该边界。
 - [x] **T76 · 采集中开启诊断时补齐当前采集**（2026-12-22）：见[计划](docs/plans/2026-12-22-passive-diagnostics.md)。诊断启用时若已有采集任务，立即记录当前会话开始与统计，确保导出包含该会话上下文；文档注明 SCK 侧统计从下一次采集生效。GUI 255 项单测、ruff/pyright 通过。
 - [x] **T73 · 被动诊断的 recorder 事件与 SCK 统计**（2026-12-22）：见[计划](docs/plans/2026-12-22-passive-diagnostics.md)。新增无 sink 即无行为的 `recorder.diagnostics`；SCK helper 诊断模式上报完整应用列表/选中目标与回调音频统计，Python 汇总 PCM 电平/目标/重启统计，记录 silent restart 上限与 helper 退出证据；mic 检测器/门控与 uplink 生命周期接入诊断事件。recorder 81 项单测、ruff/pyright 及 SCK Swift 编译通过。
 - [x] **T74 · GUI 诊断会话、有限日志与诊断包导出**（2026-12-22）：见[计划](docs/plans/2026-12-22-passive-diagnostics.md)。新增诊断目录/元数据/环境快照（飞书版本、渠道、架构、进程）、轮转上限 JSONL、异常退出恢复并续写同一会话、采集统计节流记录、时间标记与 ZIP 导出（排除 WAV/截图/聊天内容）；诊断偏好持久化与三平台诊断目录。GUI 诊断 7 项、平台/配置 27 项单测及 ruff/pyright 通过。

@@ -19,6 +19,7 @@
 ## 发布
 
 - 版本号在 `gui/pyproject.toml`；`GUI release` 只能由人工 `workflow_dispatch` 触发，不得配置 push/tag/schedule 等自动触发。
+- `GUI release retry` 可每小时重跑已由人工 `workflow_dispatch` 触发、且仅因托管 runner 未分配而取消的 `GUI release`；不得自动发起新版本发布。
 - 做任何改动，交付时都必须 Windows、标准 macOS（15+）、Monterey（12.3–12.x）三个包一起发版、一起 bump 版本号；即使某个平台代码未变，也必须从同一提交重新构建，不允许单独发布或独立版本线。
 - 三个包共用 `gui/pyproject.toml` 的 GUI 版本和同一个 `gui-vX.Y.Z` Release；构建、检查和签名全部通过后才发布，缺任一包则整体失败。Monterey 的 rN 仅用于本地测试构建修订，正式资产文件名使用同一 X.Y.Z。
 - 正式资产固定为 `MeetingAdvisor-windows-x64-vX.Y.Z.exe`、`MeetingAdvisor-macos-arm64-vX.Y.Z.zip`、`MeetingAdvisorMonterey-macos-arm64-vX.Y.Z.zip`。清单资产键分别为 `windows-x64`、`macos-arm64`、`macos-monterey-arm64`，不得互相覆盖。

@@ -12,6 +12,7 @@ description: Use when the user asks to 发布客户端 / 发 gui 版 / 发版 / 
 - 版本唯一来源是 `gui/pyproject.toml`；任何改动交付时三个包从同一提交一起 bump、一起发版，不独立发布；
 - 版本说明唯一来源是 `release-notes/gui-vX.Y.Z.md`，workflow 用它作为 GitHub release body；
 - `GUI release` 只能人工 `workflow_dispatch` 触发（禁止 push/tag/schedule 自动触发）；触发后先跑 `quality` 门槛，再构建 Windows、标准 macOS、Monterey 三个包并创建 `gui-vX.Y.Z` release；
+- `GUI release retry` 每小时仅重跑已人工触发且仅因托管 runner 未分配而取消的 `GUI release`；它不得自动发起新版本，也不得重跑代码/构建失败。
 - 产物包含 `MeetingAdvisor-windows-x64-vX.Y.Z.exe`、`MeetingAdvisor-macos-arm64-vX.Y.Z.zip`、`MeetingAdvisorMonterey-macos-arm64-vX.Y.Z.zip` 和 `latest.json`；
 - `latest.json` 只含 `version`/`assets`/`notes_url`，**不含 `min_supported`**。
 

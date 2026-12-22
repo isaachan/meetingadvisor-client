@@ -316,6 +316,7 @@ class Controller(QObject):
         if self.quitting:
             return None
         self.job = job
+        self.stop_presence()
         try:
             job.start()
         except Exception:  # noqa: BLE001  (capture setup can fail on local permissions)

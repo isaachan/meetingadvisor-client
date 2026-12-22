@@ -108,3 +108,28 @@ class AutomaticControllerTests(unittest.TestCase):
         config.save_auto_connect(self.store, False)
         self.controller.do_poll_sessions()
         self.assertIsNone(self.controller.job)
+
+    def test_capture_releases_presence_detector_and_restarts_afterwards(self):
+        class Detector:
+            started = stopped = 0
+            def start(self): self.started += 1
+            def stop(self): self.stopped += 1
+            def get_state(self): return {'in_meeting': True, 'source': 'AX'}
+        detector = Detector()
+        presence = LocalMeetingPresence(detector_factory=lambda: detector)
+        controller = Controller(self.store, client_factory=lambda: self.client,
+            job_factory=lambda args, out_root: FakeJob(args), local_presence=presence)
+        controller.auto_reconnect = AutoReconnect(clock=lambda: self.now)
+        controller.token = 'device'
+        controller.state = 'listing'
+        controller.do_poll_sessions()
+        self.assertIsNotNone(controller.job)
+        self.assertEqual((detector.started, detector.stopped), (1, 1))
+        first = controller.job
+        first.finish(exit_code=3)
+        controller.poll_capture_stats()
+        self.now += 3
+        controller.do_poll_sessions()
+        self.assertIsNotNone(controller.job)
+        self.assertIsNot(controller.job, first)
+        self.assertEqual((detector.started, detector.stopped), (2, 2))

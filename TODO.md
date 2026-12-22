@@ -1,5 +1,7 @@
 # 待办
 
+- [x] **T71 · 自动上线采集期间停止本机在会检测器**（2026-12-22）：自动会话开始采集前调用 `stop_presence()`，避免自动上线用的 presence 检测器与采集 mic 源自带检测器并发抢资源；采集结束后按需懒启动恢复。新增回归覆盖采集开始后停止、结束后重启；GUI ruff/pyright/单测通过。
+
 - [x] **T70 · `GUI release` 改为仅人工触发**（2026-12-21）：移除 `gui-release.yml` 的 `push`/`paths` 自动触发，仅保留 `workflow_dispatch`；同步更新 `AGENTS.md` 发布规则与 `release` skill（push 后需手动 `gh workflow run "GUI release"`）。
 
 - [x] **T69 · 在 `AGENTS.md` 增加服务端变更约束**（2026-12-21）：新增「服务端变更」一节，明确禁止在本仓或本地副本直接改服务端代码，须写成 `docs/plans/YYYY-MM-DD-<topic>-server.md` 文档后由开发者转交服务端团队/Agent 实现，客户端待契约 bump 后再适配。

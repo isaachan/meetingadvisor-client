@@ -16,6 +16,7 @@ from collections import deque
 from websockets.exceptions import WebSocketException
 from websockets.sync.client import connect
 
+from . import diagnostics as diag
 from .audio.frames import AudioFrame, SourceEvent
 
 MAX_FRAME_BYTES = 1_048_576
@@ -81,6 +82,8 @@ class SourceUplink:
     def _log(self, event, **fields):
         LOG.info('uplink session=%s source=%s %s %s', self.session_id,
                  self.source_id, event, json.dumps(fields, ensure_ascii=False))
+        diag.emit('uplink', event, session=self.session_id,
+                  source=self.source_id, **fields)
 
     # -- capture side ----------------------------------------------------------
 

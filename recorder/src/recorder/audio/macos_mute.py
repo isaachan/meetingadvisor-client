@@ -9,6 +9,8 @@ import tempfile
 import threading
 import time
 
+from .. import diagnostics as diag
+
 
 def ensure_helper_binary(build_dir=None):
     override = os.environ.get('LOCAL_MEETING_RECORDER_MUTE_BIN')
@@ -50,6 +52,7 @@ class MacFeishuMuteDetector:
         self._count = 0
         self._state = {'muted': None, 'known': False, 'source': 'none',
                        'detail': '未启动', 'in_meeting': False, 'updated_at': 0.0}
+        self._last_diag_key = None
 
     def apply(self, muted, source, detail, in_meeting):
         now = self.clock()
@@ -69,6 +72,14 @@ class MacFeishuMuteDetector:
             self._state = {'muted': muted if known else None, 'known': known,
                            'source': source, 'detail': detail if known or muted is None else '等待状态确认',
                            'in_meeting': in_meeting, 'updated_at': now}
+            key = (self._state['muted'], known, source, self._state['detail'],
+                   in_meeting)
+            changed = key != self._last_diag_key
+            self._last_diag_key = key
+        if changed:
+            diag.emit('mic', 'detector', muted=self._state['muted'], known=known,
+                      source=source, detail=self._state['detail'],
+                      in_meeting=in_meeting)
 
     def get_state(self):
         with self._lock:

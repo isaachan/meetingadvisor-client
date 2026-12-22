@@ -18,6 +18,7 @@ import time
 import wave
 from pathlib import Path
 
+from .. import diagnostics as diag
 from .frames import AudioFrame, SourceEvent
 from .sources import AudioSource
 
@@ -76,6 +77,7 @@ class CaptureSession:
         self._log_event({'type': 'session_started',
                          'wall': self._now_iso(),
                          'sources': sorted(self.sources)})
+        diag.emit('session', 'started', sources=sorted(self.sources))
         for sid, source in self.sources.items():
             wav_path = self.out_dir / f'{sid}.wav'
             wav = wave.open(str(wav_path), 'wb')
@@ -118,6 +120,7 @@ class CaptureSession:
         summary = self._summary()
         self._log_event({'type': 'session_stopped', 'wall': self._now_iso(),
                          'summary': summary})
+        diag.emit('session', 'stopped', summary=summary)
         return summary
 
     def _make_sink(self, sid: str):
@@ -151,6 +154,8 @@ class CaptureSession:
                 record = {'type': item.type, 'source': sid,
                           'mono': item.captured_monotonic, **item.detail}
                 self._log_event(record)
+                diag.emit('session', 'source_event', source=sid,
+                          kind=item.type, detail=item.detail)
                 if item.type == 'gap_begin':
                     stats['gaps'] += 1
                 if item.type in ('device_error', 'device_warning'):

@@ -1,5 +1,6 @@
 """Exercise real subprocess pipes for loader failures and startup/restart events."""
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -8,6 +9,7 @@ import time
 import unittest
 from unittest.mock import patch
 
+from recorder import diagnostics
 from recorder.audio.frames import SourceEvent
 from recorder.audio.sck_capture import SourceStartError, SwiftLoopbackSource, _STDERR_LIMIT
 
@@ -117,3 +119,85 @@ class SCKStartupTests(unittest.TestCase):
         self.helper_code(LIVE.replace('16000', '48000'))
         with self.assertRaisesRegex(SourceStartError, 'format mismatch'):
             self.source.start(self.events.append)
+
+
+DIAGNOSTIC_HELPER = r'''
+import json, os, struct, sys
+args = sys.argv[1:]
+with open(os.environ['SCK_ARGS_FILE'], 'w') as fh:
+    fh.write(' '.join(args))
+def emit(event, **fields):
+    print(json.dumps({'event': event, **fields}), file=sys.stderr, flush=True)
+emit('applications', apps=[['com.electron.lark', 'Lark', 10],
+                           ['com.electron.lark.iron', 'Feishu Meetings', 11]], count=2)
+emit('target', apps=[['com.electron.lark.iron', 'Feishu Meetings', 11]])
+emit('started', mode='audio-only')
+emit('format', rate=16000, channels=1)
+if '--diagnostics' in args:
+    emit('audio_stats', interval_callbacks=2, interval_frames=1600,
+         interval_bytes=6400, interval_peak=0.25, total_callbacks=2,
+         since_last_callback_ms=3)
+    data = struct.pack('<1600f', *([0.25] * 1600))
+    sys.stdout.buffer.write(data)
+    sys.stdout.buffer.flush()
+sys.stdin.readline()
+'''
+
+
+class SCKDiagnosticsTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.helper = Path(self.temp.name) / 'diag_helper'
+        self.helper.write_text(f'#!{sys.executable}\n' + DIAGNOSTIC_HELPER)
+        self.helper.chmod(0o755)
+        self.args_file = Path(self.temp.name) / 'args.txt'
+        env = patch.dict(os.environ, {'SCK_ARGS_FILE': str(self.args_file)})
+        env.start()
+        self.addCleanup(env.stop)
+        self.addCleanup(diagnostics.set_sink, None)
+
+    def test_diagnostic_mode_reports_apps_audio_stats_and_pcm_summary(self):
+        rows = []
+        diagnostics.set_sink(rows.append)
+        source = SwiftLoopbackSource(binary=self.helper, silent_restart_s=60)
+        self.addCleanup(source.stop)
+        source.start([].append)
+        self.assertTrue(self._wait(lambda: source.stats()['pcm']['frames'] >= 1600))
+        stats = source.stats()
+        self.assertEqual(stats['target_apps'],
+                         [['com.electron.lark.iron', 'Feishu Meetings', 11]])
+        self.assertEqual(stats['all_apps_count'], 2)
+        self.assertEqual(stats['pcm']['chunks'], 1)
+        self.assertEqual(stats['pcm']['frames'], 1600)
+        self.assertAlmostEqual(stats['pcm']['peak'], 0.25, places=3)
+        self.assertGreaterEqual(stats['last_sound_age_s'], 0.0)
+        names = [row['event'] for row in rows if row['category'] == 'source']
+        self.assertIn('helper_spawn', names)
+        self.assertIn('applications', names)
+        self.assertIn('target', names)
+        self.assertIn('helper_audio_stats', names)
+        apps_row = next(row for row in rows if row['event'] == 'applications')
+        self.assertEqual(apps_row['count'], 2)
+        spawn = next(row for row in rows if row['event'] == 'helper_spawn')
+        self.assertTrue(spawn['diagnostics'])
+        source.stop()
+        exits = [row for row in rows if row['event'] == 'helper_exit']
+        self.assertTrue(exits)
+        self.assertEqual(exits[-1]['exit_code'], 0)
+        self.assertIn('--diagnostics', self.args_file.read_text().split())
+
+    def test_disabled_diagnostics_keeps_helper_arguments_unchanged(self):
+        source = SwiftLoopbackSource(binary=self.helper, silent_restart_s=60)
+        self.addCleanup(source.stop)
+        source.start([].append)
+        self.assertNotIn('--diagnostics', self.args_file.read_text().split())
+        source.stop()
+
+    def _wait(self, predicate, timeout=5.0):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if predicate():
+                return True
+            time.sleep(0.02)
+        return False

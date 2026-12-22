@@ -4,10 +4,13 @@
 //   stdout: raw interleaved float32 PCM (binary; format confirmed by "format" event)
 //   stderr: one JSON object per line:
 //     {"event":"target","apps":[["bundle","name",pid],...]}
+//     {"event":"applications","apps":[["bundle","name",pid],...],"count":N}
 //     {"event":"started","mode":"audio-only"|"video-fallback"}
 //     {"event":"format","rate":16000,"channels":1}
+//     {"event":"audio_stats","interval_callbacks":N,...}
 //     {"event":"error","message":"..."}
 //     {"event":"stopped","reason":"stop-request"|"stream-error"|"no-target"|"start-failed"}
+//   --diagnostics adds applications/audio_stats events for passive diagnosis.
 //   stdin:  the line "stop" (or EOF) requests a graceful stop; SIGTERM/SIGINT too.
 //
 // Exit codes: 0 stopped on request, 2 no matching target app, 1 other failure.
@@ -21,6 +24,7 @@ struct Options {
     var channels = 1
     var apps: [String] = []
     var displayWide = false
+    var diagnostics = false
 }
 
 func parseOptions() -> Options {
@@ -33,6 +37,7 @@ func parseOptions() -> Options {
         case "--channels": if !args.isEmpty { o.channels = Int(args.removeFirst()) ?? 1 }
         case "--app": if !args.isEmpty { o.apps.append(args.removeFirst()) }
         case "--display": o.displayWide = true
+        case "--diagnostics": o.diagnostics = true
         default: break
         }
     }
@@ -41,12 +46,46 @@ func parseOptions() -> Options {
 
 let defaultHints = ["com.electron.lark", "lark", "feishu", "飞书"]
 
+let emitLock = NSLock()
+
 func emit(_ event: String, _ fields: [String: Any] = [:]) {
     var payload: [String: Any] = ["event": event]
     for (k, v) in fields { payload[k] = v }
     if let data = try? JSONSerialization.data(withJSONObject: payload),
        let line = String(data: data, encoding: .utf8) {
+        emitLock.lock()
+        defer { emitLock.unlock() }
         FileHandle.standardError.write((line + "\n").data(using: .utf8)!)
+    }
+}
+
+func applicationRows(_ content: SCShareableContent) -> [[Any]] {
+    return content.applications.map {
+        [$0.bundleIdentifier, $0.applicationName, Int($0.processID)] as [Any]
+    }
+}
+
+final class ApplicationsRefresher {
+    private let lock = NSLock()
+    private var lastKey: String? = nil
+
+    func record(_ content: SCShareableContent, force: Bool = false) {
+        let rows = applicationRows(content)
+        let key = rows.map { "\($0[0])|\($0[1])|\($0[2])" }.joined(separator: ";")
+        lock.lock()
+        let changed = force || key != lastKey
+        if changed { lastKey = key }
+        lock.unlock()
+        if changed {
+            emit("applications", ["apps": rows, "count": rows.count])
+        }
+    }
+
+    func refresh() async {
+        if let content = try? await SCShareableContent.excludingDesktopWindows(
+            false, onScreenWindowsOnly: false) {
+            record(content)
+        }
     }
 }
 
@@ -64,12 +103,56 @@ final class AudioPump: NSObject, SCStreamOutput, SCStreamDelegate {
     let queue = DispatchQueue(label: "sck.audio")
     private let out = FileHandle.standardOutput
     let lock = NSLock()
+    let diagnostics: Bool
     private var sawFormat = false
     private var formatRate = 0
     private var formatChannels = 0
+    private var intervalCallbacks = 0
+    private var intervalFrames = 0
+    private var intervalBytes = 0
+    private var intervalPeak: Float = 0
+    private var totalCallbacks = 0
+    private var lastCallbackAt: Date? = nil
     var streamFailure: String? = nil
 
+    init(diagnostics: Bool) {
+        self.diagnostics = diagnostics
+        super.init()
+    }
+
+    func emitDiagnostics() {
+        guard diagnostics else { return }
+        lock.lock()
+        let callbacks = intervalCallbacks
+        let frames = intervalFrames
+        let bytes = intervalBytes
+        let peak = intervalPeak
+        let total = totalCallbacks
+        let sinceLast: Int? = lastCallbackAt.map { Int(Date().timeIntervalSince($0) * 1000) }
+        intervalCallbacks = 0
+        intervalFrames = 0
+        intervalBytes = 0
+        intervalPeak = 0
+        lock.unlock()
+        emit("audio_stats", [
+            "interval_callbacks": callbacks,
+            "interval_frames": frames,
+            "interval_bytes": bytes,
+            "interval_peak": Double(peak),
+            "total_callbacks": total,
+            "since_last_callback_ms": sinceLast as Any? ?? NSNull(),
+        ])
+    }
+
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
+        if diagnostics && type == .audio {
+            lock.lock()
+            intervalCallbacks += 1
+            totalCallbacks += 1
+            intervalFrames += max(0, CMSampleBufferGetNumSamples(sampleBuffer))
+            lastCallbackAt = Date()
+            lock.unlock()
+        }
         guard type == .audio, sampleBuffer.isValid, CMSampleBufferGetNumSamples(sampleBuffer) > 0 else { return }
         var abl = AudioBufferList()
         var needed = 0
@@ -84,6 +167,20 @@ final class AudioPump: NSObject, SCStreamOutput, SCStreamDelegate {
             flags: 0,
             blockBufferOut: &bb)
         guard st == noErr, abl.mNumberBuffers >= 1, let data = abl.mBuffers.mData, abl.mBuffers.mDataByteSize > 0 else { return }
+        if diagnostics {
+            let byteCount = Int(abl.mBuffers.mDataByteSize)
+            let sampleCount = byteCount / MemoryLayout<Float>.size
+            let samples = data.assumingMemoryBound(to: Float.self)
+            var peak: Float = 0
+            for index in 0..<sampleCount {
+                let value = abs(samples[index])
+                if value.isFinite && value > peak { peak = value }
+            }
+            lock.lock()
+            intervalBytes += byteCount
+            if peak > intervalPeak { intervalPeak = peak }
+            lock.unlock()
+        }
         if !sawFormat {
             if let fd = CMSampleBufferGetFormatDescription(sampleBuffer),
                let desc = CMAudioFormatDescriptionGetStreamBasicDescription(fd) {
@@ -132,6 +229,10 @@ struct HelperMain {
                 emitErrorAndExit("no display found", 2, reason: "no-target")
             }
 
+            let refresher = ApplicationsRefresher()
+            if opts.diagnostics {
+                refresher.record(content, force: true)
+            }
             let hints = opts.apps.isEmpty ? defaultHints : opts.apps.map { $0.lowercased() }
             let matches = content.applications.filter { a -> Bool in
                 let bid = a.bundleIdentifier.lowercased()
@@ -151,7 +252,7 @@ struct HelperMain {
                 filter = SCContentFilter(display: display, including: matches, exceptingWindows: [])
             }
 
-            let pump = AudioPump()
+            let pump = AudioPump(diagnostics: opts.diagnostics)
             var stream: SCStream? = nil
             var mode = "audio-only"
             var attempt = 1
@@ -184,8 +285,28 @@ struct HelperMain {
             }
             emit("started", ["mode": mode])
 
+            var audioTimer: DispatchSourceTimer? = nil
+            var refreshTimer: DispatchSourceTimer? = nil
+            if opts.diagnostics {
+                let timer = DispatchSource.makeTimerSource(queue: pump.queue)
+                timer.schedule(deadline: .now() + 1, repeating: 1)
+                timer.setEventHandler { pump.emitDiagnostics() }
+                timer.resume()
+                audioTimer = timer
+                let appsTimer = DispatchSource.makeTimerSource(
+                    queue: DispatchQueue(label: "sck.diagnostics.apps"))
+                appsTimer.schedule(deadline: .now() + 5, repeating: 5)
+                appsTimer.setEventHandler {
+                    Task { await refresher.refresh() }
+                }
+                appsTimer.resume()
+                refreshTimer = appsTimer
+            }
+
             stopSignal.wait()
 
+            audioTimer?.cancel()
+            refreshTimer?.cancel()
             var failure: String? = nil
             pump.lock.lock(); failure = pump.streamFailure; pump.lock.unlock()
             do { try await stream!.stopCapture() } catch { /* already stopped */ }

@@ -2,6 +2,7 @@
 import threading
 import time
 
+from .. import diagnostics as diag
 from .frames import AudioFrame, SourceEvent
 from .macos_mute import MacFeishuMuteDetector
 from .sources import AudioSource
@@ -41,6 +42,8 @@ class MacFeishuMicSource(AudioSource):
         self._silence_at = None
         self._status = {'state': 'unknown', 'detail': '等待飞书麦克风状态',
                         'in_meeting': False, 'source': 'none'}
+        self._last_gate_key = None
+        self._last_gate_at = 0.0
 
     def start(self, sink):
         self._sink = sink
@@ -70,7 +73,7 @@ class MacFeishuMicSource(AudioSource):
             if status:
                 self._emit('device_warning', message=str(status))
 
-    def _close_stream(self):
+    def _close_stream(self, *, reason='gate'):
         with self._lock:
             stream, self._stream = self._stream, None
             active, self._active = self._active, False
@@ -83,6 +86,9 @@ class MacFeishuMicSource(AudioSource):
                 stream.close()
             except Exception:
                 pass
+        if stream is not None or active:
+            diag.emit('mic', 'stream_close', source=self.source_id,
+                      reason=reason)
         if active:
             self._emit('gap_begin')
 
@@ -95,8 +101,9 @@ class MacFeishuMicSource(AudioSource):
         try:
             stream.start()
         except Exception:
-            self._close_stream()
+            self._close_stream(reason='open_failed')
             raise
+        diag.emit('mic', 'stream_open', source=self.source_id)
         self._emit('gap_end')
 
     def _silence(self):
@@ -125,8 +132,17 @@ class MacFeishuMicSource(AudioSource):
         in_meeting = bool(state.get('in_meeting', False))
         source = state.get('source', 'unknown')
         allowed = state.get('known') and state.get('muted') is False and not self._manual_pause
+        reason = 'open'
         if not allowed:
-            self._close_stream()
+            if self._manual_pause:
+                reason = 'manual_pause'
+            elif not state.get('known'):
+                reason = 'unknown'
+            elif state.get('muted'):
+                reason = 'muted'
+            else:
+                reason = 'gate'
+            self._close_stream(reason=reason)
             mode = 'muted' if state.get('known') and state.get('muted') else 'unknown'
             self._status = {'state': mode, 'detail': state.get('detail', ''),
                             'in_meeting': in_meeting, 'source': source}
@@ -136,10 +152,30 @@ class MacFeishuMicSource(AudioSource):
                 self._status = {'state': 'open', 'detail': state.get('detail', ''),
                                 'in_meeting': in_meeting, 'source': source}
             except Exception as exc:
+                reason = 'open_failed'
                 self._status = {'state': 'error', 'detail': str(exc),
                                 'in_meeting': in_meeting, 'source': source}
                 self._emit('device_error', message=str(exc))
+        self._emit_gate(allowed, reason, state)
         self._silence()
+
+    def _emit_gate(self, allowed, reason, state):
+        now = self.clock()
+        stream_open = self._stream is not None
+        key = (self._status.get('state'), self._status.get('detail'),
+               self._status.get('in_meeting'), self._status.get('source'),
+               bool(self._manual_pause), stream_open)
+        if key == self._last_gate_key and now - self._last_gate_at < 5.0:
+            return
+        self._last_gate_key = key
+        self._last_gate_at = now
+        diag.emit('mic', 'gate', source=self.source_id,
+                  state=self._status.get('state'), detail=self._status.get('detail'),
+                  in_meeting=bool(self._status.get('in_meeting')),
+                  detector_source=self._status.get('source'),
+                  muted=state.get('muted'), known=bool(state.get('known')),
+                  manual_pause=bool(self._manual_pause),
+                  stream_open=stream_open, allowed=bool(allowed), reason=reason)
 
     def _run(self):
         try:
@@ -147,14 +183,15 @@ class MacFeishuMicSource(AudioSource):
                 self._tick()
                 self._stop.wait(self.interval)
         finally:
-            self._close_stream()
+            self._close_stream(reason='stopped')
 
     def stats(self):
-        return dict(self._status)
+        return dict(self._status, stream_open=self._stream is not None,
+                    manual_pause=bool(self._manual_pause))
 
     def pause(self):
         self._manual_pause = True
-        self._close_stream()
+        self._close_stream(reason='manual_pause')
 
     def resume(self):
         self._manual_pause = False

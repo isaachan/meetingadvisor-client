@@ -1,6 +1,6 @@
 # 待办
 
-- [ ] **T73 · 被动诊断的 recorder 事件与 SCK 统计**：见[计划](docs/plans/2026-12-22-passive-diagnostics.md)。新增无 sink 即无行为的 `recorder.diagnostics`；SCK helper 诊断模式上报完整应用列表/选中目标与回调音频统计，Python 汇总 PCM 电平/目标/重启统计，支持 silent restart 上限与 helper 退出证据；补 recorder 单测。
+- [x] **T73 · 被动诊断的 recorder 事件与 SCK 统计**（2026-12-22）：见[计划](docs/plans/2026-12-22-passive-diagnostics.md)。新增无 sink 即无行为的 `recorder.diagnostics`；SCK helper 诊断模式上报完整应用列表/选中目标与回调音频统计，Python 汇总 PCM 电平/目标/重启统计，记录 silent restart 上限与 helper 退出证据；mic 检测器/门控与 uplink 生命周期接入诊断事件。recorder 81 项单测、ruff/pyright 及 SCK Swift 编译通过。
 - [ ] **T74 · GUI 诊断会话、有限日志与诊断包导出**：见[计划](docs/plans/2026-12-22-passive-diagnostics.md)。新增诊断目录/元数据/环境快照（飞书版本、渠道、架构、进程）、轮转上限 JSONL、异常退出恢复、采集统计节流记录、时间标记与 ZIP 导出（排除 WAV/截图/聊天内容）；配置持久化与平台目录；补 GUI 单测。
 - [ ] **T75 · 托盘诊断入口与采集衔接**：见[计划](docs/plans/2026-12-22-passive-diagnostics.md)。托盘增加诊断模式开关、「我能听到对方」与「导出诊断包…」，控制器在启动/采集/结束/退出衔接诊断会话，同步文档；补界面/控制器测试并跑三模块检查。
 

@@ -3,6 +3,7 @@ import subprocess
 import sys
 import unittest
 
+from recorder import diagnostics
 from recorder.audio.frames import AudioFrame, SourceEvent
 from recorder.audio.macos_mic import MacFeishuMicSource
 from recorder.audio.macos_mute import MacFeishuMuteDetector, ensure_helper_binary
@@ -113,6 +114,43 @@ class MacMicTests(unittest.TestCase):
         self.source._tick()
         self.assertTrue(self.source.stats()['in_meeting'])
         self.assertEqual(self.source.stats()['source'], 'meeting_state')
+
+
+    def test_detector_and_gate_emit_diagnostic_transitions(self):
+        rows = []
+        diagnostics.set_sink(rows.append)
+        self.addCleanup(diagnostics.set_sink, None)
+        detector = MacFeishuMuteDetector(clock=lambda: self.now[0])
+        detector.apply(False, 'meeting_state', 'open', True)
+        detector.apply(False, 'meeting_state', 'open', True)
+        detector.apply(True, 'meeting_state', 'muted', True)
+        detector.apply(True, 'meeting_state', 'muted', True)
+        detector_events = [row for row in rows if row['category'] == 'mic'
+                           and row['event'] == 'detector']
+        muted_values = [row['muted'] for row in detector_events]
+        self.assertIn(False, muted_values)
+        self.assertIn(None, muted_values)
+        self.assertEqual(muted_values[-1], True)
+
+        self.set_state(True, False)
+        self.now[0] += 1.0
+        self.source.pause()
+        self.assertTrue(self.source.stats()['manual_pause'])
+        self.source._tick()
+        self.now[0] += 6.0
+        self.source.resume()
+        self.source._tick()
+        self.now[0] += 6.0
+        self.set_state(True, True)
+        names = [(row['event'], row.get('reason')) for row in rows
+                 if row['category'] == 'mic']
+        self.assertIn(('stream_open', None), names)
+        self.assertIn(('stream_close', 'manual_pause'), names)
+        self.assertIn(('stream_close', 'muted'), names)
+        gates = [row for row in rows if row['event'] == 'gate']
+        self.assertTrue(any(row['reason'] == 'manual_pause' for row in gates))
+        self.assertTrue(any(row['reason'] == 'muted' for row in gates))
+        self.assertFalse(self.source.stats()['stream_open'])
 
     @unittest.skipUnless(sys.platform == 'darwin', 'Swift helper requires macOS')
     def test_speaking_levels_keep_stream_open_and_mute_or_unknown_close_it(self):

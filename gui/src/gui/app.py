@@ -12,12 +12,13 @@ from typing import cast
 
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QDesktopServices
-from PySide6.QtWidgets import (QApplication, QMainWindow, QMessageBox,
-                               QStackedWidget)
+from PySide6.QtWidgets import (QApplication, QFileDialog, QMainWindow,
+                               QMessageBox, QStackedWidget)
 
 from . import __version__
 from . import autostart
 from . import config as config_mod
+from . import diagnostics as diagnostics_mod
 from . import platforms
 from .api import ApiError, GuiApiClient, NetworkError
 from .login import LoginFlow
@@ -61,9 +62,11 @@ class Controller(QObject):
     capture_finished = Signal(dict)     # CaptureJob.result
     permissions_required = Signal(dict)
     auto_online_started = Signal(dict)
+    diagnostics_changed = Signal(bool, bool)  # enabled, has exportable session
 
     def __init__(self, store, *, client_factory=None, job_factory=None,
-                 capture_out_root=None, permissions=None, local_presence=None, parent=None):
+                 capture_out_root=None, permissions=None, local_presence=None,
+                 diagnostics=None, diagnostics_root=None, log_dir=None, parent=None):
         super().__init__(parent)
         self.store = store
         self.client_factory = client_factory or (lambda: GuiApiClient(self.server_url))
@@ -71,6 +74,16 @@ class Controller(QObject):
         self.capture_out_root = capture_out_root
         self.permissions = permissions
         self.local_presence = local_presence if local_presence is not None else LocalMeetingPresence()
+        if diagnostics is None:
+            if log_dir is None:
+                from .logging_setup import log_directory
+                log_dir = log_directory()
+            diagnostics = diagnostics_mod.DiagnosticsManager(
+                store,
+                root=diagnostics_root or diagnostics_mod.default_root(),
+                capture_root=capture_out_root or platforms.capture_root(),
+                log_dir=log_dir)
+        self.diagnostics = diagnostics
         self.auto_reconnect = AutoReconnect()
         self._auto_notified_session_id = None
         self._screen_permission_rejected = False
@@ -99,6 +112,10 @@ class Controller(QObject):
         return stored or config_mod.DEFAULT_SERVER_URL
 
     def do_boot(self):
+        if config_mod.diagnostics_enabled(self.store):
+            self.diagnostics.recover_interrupted()
+            self.diagnostics.resume_if_enabled()
+        self._emit_diagnostics_changed()
         self.check_permissions()
         state = config_mod.load_state(self.store)
         LOG.info('boot: has_token=%s auto_connect=%s',
@@ -285,6 +302,43 @@ class Controller(QObject):
         self.token = None
         self._start_login()
 
+    # -- passive diagnostics (T73-T75) -----------------------------------------
+
+    def _emit_diagnostics_changed(self):
+        self.diagnostics_changed.emit(
+            self.diagnostics.enabled, self.diagnostics.has_exportable())
+
+    def do_set_diagnostics(self, enabled):
+        """Enable/disable passive diagnosis; returns the resulting state."""
+        changed = False
+        try:
+            if enabled and not self.diagnostics.enabled:
+                self.diagnostics.start()
+                changed = True
+            elif not enabled and self.diagnostics.enabled:
+                self.diagnostics.stop()
+                changed = True
+            elif not enabled:
+                config_mod.save_diagnostics_enabled(self.store, False)
+        except OSError:
+            LOG.exception('cannot change diagnostic mode')
+            self._emit_diagnostics_changed()
+            return self.diagnostics.enabled
+        if changed:
+            LOG.info('diagnostic mode %s', 'enabled' if self.diagnostics.enabled else 'disabled')
+        self._emit_diagnostics_changed()
+        return self.diagnostics.enabled
+
+    def do_mark_heard(self):
+        return self.diagnostics.mark_heard()
+
+    def do_export_diagnostics(self, destination):
+        return self.diagnostics.export(destination)
+
+    def close_diagnostics(self):
+        self.diagnostics.close_for_exit()
+        self._emit_diagnostics_changed()
+
     # -- capture (G5) -----------------------------------------------------------
 
     def _default_job(self, args, out_root):
@@ -317,11 +371,15 @@ class Controller(QObject):
             return None
         self.job = job
         self.stop_presence()
+        self.diagnostics.capture_started(args['session'], mic=True)
         try:
             job.start()
         except Exception:  # noqa: BLE001  (capture setup can fail on local permissions)
             LOG.exception('capture startup failed')
             self.job = None
+            self.diagnostics.capture_finished(
+                args['session'], {'exit_code': 3,
+                                   'error': '连接失败，请检查系统权限'})
             self.capture_finished.emit({'error': '连接失败，请检查系统权限'})
             return None
         # A quit request can arrive while the worker is starting the job.
@@ -358,6 +416,7 @@ class Controller(QObject):
                 self._permissions_stop_pending = True
                 job.request_stop()
         stats = job.stats()
+        self.diagnostics.record_stats(stats)
         if any(source.get('connected') for source in stats.get('sources', {}).values()):
             self.auto_reconnect.connected()
         self.capture_stats.emit(stats)
@@ -367,6 +426,8 @@ class Controller(QObject):
                 result = dict(result or {}, permission_blocked=True)
             LOG.info('capture finished exit_code=%s',
                      result.get('exit_code') if isinstance(result, dict) else result)
+            self.diagnostics.capture_finished(str(job.session_id or ''), result or {})
+            self._emit_diagnostics_changed()
             self.job = None
             if self.token is not None and self.state != 'update_required':
                 self._enter('listing')
@@ -480,6 +541,9 @@ class MainWindow(QMainWindow):
             lambda: self._check_updates(manual=True))
         self.tray.update_requested.connect(self._on_update_action)
         self.tray.about_requested.connect(self._show_about)
+        self.tray.diagnostics_toggle_requested.connect(self._toggle_diagnostics)
+        self.tray.heard_requested.connect(self._on_heard_remote_audio)
+        self.tray.export_requested.connect(self._export_diagnostics)
         self.tray.quit_requested.connect(self._tray_quit)
         self.dashboard_page.visual_state_changed.connect(self._on_visual_state)
         if self._app is not None:
@@ -511,6 +575,7 @@ class MainWindow(QMainWindow):
         controller.capture_stats.connect(self.dashboard_page.update_stats)
         controller.capture_finished.connect(self._on_capture_finished)
         controller.update_required.connect(self._on_update_required)
+        controller.diagnostics_changed.connect(self._on_diagnostics_changed)
         self.settings_page.saved.connect(self._save_server)
         self.settings_page.logout_clicked.connect(
             lambda: controller.run_async(controller.do_logout))
@@ -525,6 +590,38 @@ class MainWindow(QMainWindow):
             action = QAction('系统权限…', self.tray.menu)
             self.tray.menu.insertAction(self.tray.quit_action, action)
             action.triggered.connect(self._open_permissions)
+        self._on_diagnostics_changed(
+            controller.diagnostics.enabled, controller.diagnostics.has_exportable())
+
+    def _on_diagnostics_changed(self, enabled, has_exportable):
+        self.tray.set_diagnostics(enabled=enabled, has_export=has_exportable)
+
+    def _toggle_diagnostics(self, enabled):
+        result = self.controller.do_set_diagnostics(enabled)
+        if enabled and not result:
+            LOG.warning('diagnostic mode could not be enabled')
+            QMessageBox.warning(self, '诊断模式', '无法开启诊断模式，请检查磁盘权限。')
+
+    def _on_heard_remote_audio(self):
+        if not self.controller.do_mark_heard():
+            self.dashboard_page.set_error('请先开启诊断模式')
+            return
+        self.dashboard_page.set_error('')
+
+    def _export_diagnostics(self):
+        default = self.controller.diagnostics.default_export_path()
+        filename, _selected = QFileDialog.getSaveFileName(
+            self, '导出诊断包', str(default), 'ZIP (*.zip)')
+        if not filename:
+            return
+        try:
+            result = self.controller.do_export_diagnostics(filename)
+        except Exception:  # noqa: BLE001 - keep the UI alive and explain
+            LOG.exception('diagnostic export failed')
+            QMessageBox.warning(self, '导出诊断包', '导出失败，请稍后重试。')
+            return
+        QMessageBox.information(self, '导出诊断包',
+                                f'诊断包已保存到：\n{result}')
 
     def _open_permissions(self):
         if self.permissions_dialog is not None and self.controller.permissions is not None:
@@ -965,6 +1062,7 @@ class MainWindow(QMainWindow):
 
     def _prepare_exit(self):
         self._quitting = True
+        self.controller.close_diagnostics()
         self.controller.stop_presence()
         if self.permissions_dialog is not None:
             self.permissions_dialog.close()

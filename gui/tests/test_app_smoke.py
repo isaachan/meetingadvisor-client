@@ -1,4 +1,5 @@
 """Offscreen UI and controller tests for the single-session monitor."""
+import json
 import os
 import tempfile
 import unittest
@@ -18,6 +19,7 @@ except ImportError:
 
 from gui import config as config_mod
 from gui.api import ApiError, NetworkError
+from gui.diagnostics import DiagnosticsManager
 
 if PYSIDE_READY:
     from gui.app import WINDOW_SIDE, Controller, MainWindow
@@ -37,10 +39,16 @@ class AppSmokeTests(unittest.TestCase):
         # Most cases exercise manual capture; fresh-install defaults are tested below.
         config_mod.save_auto_connect(self.store, False)
         self.client = ScriptedClient()
+        self.diagnostics = DiagnosticsManager(
+            self.store, root=Path(self._temp.name) / 'diagnostics',
+            capture_root=Path(self._temp.name) / 'audio',
+            log_dir=Path(self._temp.name) / 'logs',
+            environment_collector=lambda: {'test': True})
+        self.addCleanup(self.diagnostics.stop)
         self.controller = Controller(
             self.store, client_factory=lambda: self.client,
             job_factory=lambda args, out_root: FakeJob(args),
-            capture_out_root=self._temp.name)
+            capture_out_root=self._temp.name, diagnostics=self.diagnostics)
         self.window = MainWindow(self.controller)
         # Tests drive synchronous core methods; no background HTTP workers.
         self.controller.run_async = lambda work: None
@@ -48,6 +56,7 @@ class AppSmokeTests(unittest.TestCase):
 
     def close_window(self):
         self.window._prepare_exit()
+        self.diagnostics.stop()
         for timer in (self.window._login_timer, self.window._session_timer,
                       self.window._stats_timer, self.window._quit_timer,
                       self.window._update_timer, self.window.tray._retry_timer):
@@ -186,6 +195,50 @@ class AppSmokeTests(unittest.TestCase):
         self.assertIsNone(self.controller.job)
         self.assertEqual(self.controller.state, 'update_required')
         self.assertIsNone(self.controller.do_start_capture(session))
+
+    def test_diagnostics_toggle_marker_and_export(self):
+        self.login_with_stored_token()
+        self.controller.do_poll_sessions()
+        self.assertTrue(self.window.tray.diagnostics_action.isVisible())
+        self.window.tray.diagnostics_action.trigger()
+        self.assertTrue(self.controller.diagnostics.enabled)
+        self.assertTrue(config_mod.diagnostics_enabled(self.store))
+        self.assertTrue(self.window.tray.diagnostics_action.isChecked())
+        self.assertEqual(self.window.tray.diagnostics_action.text(), '关闭诊断模式')
+        self.assertTrue(self.window.tray.heard_action.isVisible())
+        self.assertTrue(self.window.tray.export_action.isVisible())
+
+        session = self.client.sessions_payload['sessions'][0]
+        self.controller.do_start_capture(session)
+        self.assertTrue(self.controller.capturing)
+        self.controller.poll_capture_stats()
+        self.assertTrue(self.window.tray.export_action.isVisible())
+        self.window.tray.heard_action.trigger()
+        self.controller.job.finish()
+        self.controller.poll_capture_stats()
+
+        directory = next((Path(self._temp.name) / 'diagnostics').glob('diag-*'))
+        events = [json.loads(line) for line in
+                  (directory / 'diagnostics.jsonl').read_text().splitlines()]
+        self.assertIn('heard_remote_audio', [row['event'] for row in events])
+        self.assertIn('started', [row['event'] for row in events if row['category'] == 'capture'])
+        self.assertIn('finished', [row['event'] for row in events if row['category'] == 'capture'])
+
+        destination = Path(self._temp.name) / 'export.zip'
+        with patch('gui.app.QFileDialog.getSaveFileName',
+                   return_value=(str(destination), 'ZIP (*.zip)')), \
+                patch('gui.app.QMessageBox.information') as info:
+            self.window._export_diagnostics()
+        self.assertTrue(destination.is_file())
+        info.assert_called_once()
+        with __import__('zipfile').ZipFile(destination) as archive:
+            self.assertIn('manifest.json', archive.namelist())
+            self.assertFalse(any(name.endswith('.wav') for name in archive.namelist()))
+
+        self.window.tray.diagnostics_action.trigger()
+        self.assertFalse(self.controller.diagnostics.enabled)
+        self.assertFalse(config_mod.diagnostics_enabled(self.store))
+        self.assertFalse(self.window.tray.heard_action.isVisible())
 
     def _stub_updater(self):
         stub = StubUpdater()

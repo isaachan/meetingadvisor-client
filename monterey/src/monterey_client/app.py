@@ -106,6 +106,8 @@ class MontereyController(Controller):
         self.inventory = inventory or NativeInventory(microphone=self.microphone)
         kwargs.setdefault('job_factory', make_job_factory(store, self.inventory))
         kwargs.setdefault('capture_out_root', data_root() / 'recorder/audio')
+        kwargs.setdefault('diagnostics_root', data_root() / 'diagnostics')
+        kwargs.setdefault('log_dir', data_root() / 'logs')
         kwargs.setdefault('local_presence', LocalMeetingPresence(detector_factory=lambda:
             MacFeishuMuteDetector(binary=helper_path('monterey_mute'))))
         super().__init__(store, **kwargs)

@@ -2,7 +2,7 @@
 
 - [x] **T73 · 被动诊断的 recorder 事件与 SCK 统计**（2026-12-22）：见[计划](docs/plans/2026-12-22-passive-diagnostics.md)。新增无 sink 即无行为的 `recorder.diagnostics`；SCK helper 诊断模式上报完整应用列表/选中目标与回调音频统计，Python 汇总 PCM 电平/目标/重启统计，记录 silent restart 上限与 helper 退出证据；mic 检测器/门控与 uplink 生命周期接入诊断事件。recorder 81 项单测、ruff/pyright 及 SCK Swift 编译通过。
 - [x] **T74 · GUI 诊断会话、有限日志与诊断包导出**（2026-12-22）：见[计划](docs/plans/2026-12-22-passive-diagnostics.md)。新增诊断目录/元数据/环境快照（飞书版本、渠道、架构、进程）、轮转上限 JSONL、异常退出恢复并续写同一会话、采集统计节流记录、时间标记与 ZIP 导出（排除 WAV/截图/聊天内容）；诊断偏好持久化与三平台诊断目录。GUI 诊断 7 项、平台/配置 27 项单测及 ruff/pyright 通过。
-- [ ] **T75 · 托盘诊断入口与采集衔接**：见[计划](docs/plans/2026-12-22-passive-diagnostics.md)。托盘增加诊断模式开关、「我能听到对方」与「导出诊断包…」，控制器在启动/采集/结束/退出衔接诊断会话，同步文档；补界面/控制器测试并跑三模块检查。
+- [x] **T75 · 托盘诊断入口与采集衔接**（2026-12-22）：见[计划](docs/plans/2026-12-22-passive-diagnostics.md)。托盘增加诊断模式开关、「我能听到对方」与「导出诊断包…」；控制器在启动、采集开始/统计/结束与退出时衔接诊断会话，Monterey 使用独立诊断目录；同步 README。GUI 254、recorder 81、Monterey 41 项单测，三模块 ruff/pyright 与 SCK Swift 编译通过。
 
 - [x] **T72 · mic 检测器异常时按 loopback 回退状态颜色**（2026-12-22）：recorder 的 macOS/Windows mic `stats()` 带出检测器 `source`；GUI 仅在 `source` 为 `error`/`stale`/`stopped`/`route` 时把 `in_meeting` 视为未知，避免检测器故障把正在上传的 loopback 会话误判红圈；真实未开会（source `none`）仍按 T30 显示「等待开会」。recorder/GUI ruff/pyright/单测通过。
 

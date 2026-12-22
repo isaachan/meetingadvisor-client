@@ -111,6 +111,40 @@ class TrayTests(unittest.TestCase):
         popup.assert_not_called()
         self.assertEqual(opens, [])
 
+
+    def test_diagnostics_menu_state_and_signals(self):
+        icon = tray.TrayIcon()
+        self.addCleanup(icon.tray.hide)
+        self.addCleanup(icon._retry_timer.stop)
+        icon.set_diagnostics(enabled=False, has_export=False)
+        self.assertFalse(icon.diagnostics_action.isChecked())
+        self.assertEqual(icon.diagnostics_action.text(), '开启诊断模式')
+        self.assertFalse(icon.heard_action.isVisible())
+        self.assertFalse(icon.export_action.isVisible())
+
+        icon.set_diagnostics(enabled=True, has_export=True)
+        self.assertTrue(icon.diagnostics_action.isChecked())
+        self.assertEqual(icon.diagnostics_action.text(), '关闭诊断模式')
+        self.assertTrue(icon.heard_action.isVisible())
+        self.assertTrue(icon.export_action.isVisible())
+
+        events = []
+        icon.diagnostics_toggle_requested.connect(
+            lambda checked: events.append(('toggle', checked)))
+        icon.heard_requested.connect(lambda: events.append(('heard',)))
+        icon.export_requested.connect(lambda: events.append(('export',)))
+        icon.diagnostics_action.trigger()
+        icon.heard_action.trigger()
+        icon.export_action.trigger()
+        self.assertEqual(events, [('toggle', False), ('heard',), ('export',)])
+
+    def test_quit_stays_last_after_diagnostics_actions(self):
+        icon = tray.TrayIcon()
+        self.addCleanup(icon.tray.hide)
+        self.addCleanup(icon._retry_timer.stop)
+        actions = [action for action in icon.menu.actions() if not action.isSeparator()]
+        self.assertEqual(actions[-1].text(), '退出')
+
     def test_update_menu_is_state_driven(self):
         icon = tray.TrayIcon()
         self.addCleanup(icon.tray.hide)

@@ -109,6 +109,24 @@ GUI 只在本地写诊断日志，不上报远端。默认目录：
 - 可用环境变量 `GUI_LOG_DIR` 覆盖目录，便于现场排障。
 - 日志不记录设备凭据、请求头或请求体。
 
+## 诊断模式（现场排障）
+
+托盘菜单提供「诊断模式 / 我能听到对方 / 导出诊断包…」的被动诊断，用于排查“飞书会议有声音但客户端没有记录”一类问题。它只观察现有采集链路，不新建音频流、不切换设备、不改变自动重启策略。
+
+1. 点「开启诊断模式」。状态会保存，重启客户端后继续收集；采集中也可开启。
+2. 照常开会。如果听到对方讲话但客户端没有记录，点一次「我能听到对方」留下时间标记。
+3. 会后点「导出诊断包…」保存 ZIP，把文件发给维护者。导出不会停止诊断，可继续下一场。
+
+诊断目录默认在：
+
+| 平台 | 路径 |
+|---|---|
+| macOS | `~/Library/Application Support/gui/diagnostics/` |
+| Windows | `%LOCALAPPDATA%\gui\diagnostics\` |
+| Linux/开发 | `~/.local/state/gui/diagnostics/` |
+
+每个会话包含 `meta.json`、`environment.json` 和有容量上限的 `diagnostics.jsonl`。内容覆盖客户端/系统/飞书版本与渠道、飞书进程、SCK 完整应用列表与选中目标、Swift 回调、Python 收到的 PCM 电平、上行 ACK/重连、静音重启与 mic 门控原因。异常退出后重新打开会续写同一会话；也可从托盘导出最近一次记录。导出包另附 `gui.log` 与各采集会话的 `events.jsonl`，**不包含 WAV、会议截图或聊天内容**，也不写设备凭据、请求头、请求体或上传 token。可用 `GUI_DIAGNOSTICS_DIR` 覆盖诊断目录（Monterey 使用其独立数据目录）。
+
 ## 本地凭据
 
 - **macOS**：`~/Library/Application Support/gui/config.json` 保存普通设置，`credentials.json` 仅保存 `device_token`（设备凭据，非用户 OAuth token）。目录权限 `700`，两个文件权限 `600`；写入采用原子替换，读取在进程内缓存。文件位于 App 外，覆盖安装和自动更新后继续保留。

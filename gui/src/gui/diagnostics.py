@@ -520,10 +520,7 @@ class DiagnosticsManager:
 
     def has_exportable(self) -> bool:
         with self._lock:
-            if self._session_dir is not None or self._last_session_dir is not None:
-                return True
-            self._recover_locked()
-            return self._last_session_dir is not None
+            return self._session_dir is not None or self._last_session_dir is not None
 
     def default_export_path(self, now: float | None = None) -> Path:
         downloads = Path.home() / 'Downloads'

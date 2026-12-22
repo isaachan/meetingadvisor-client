@@ -107,6 +107,9 @@ class TrayIcon(QObject):
     check_updates_requested = Signal()
     update_requested = Signal()
     about_requested = Signal()
+    diagnostics_toggle_requested = Signal(bool)
+    heard_requested = Signal()
+    export_requested = Signal()
     quit_requested = Signal()
 
     def __init__(self, parent=None):
@@ -139,6 +142,17 @@ class TrayIcon(QObject):
             lambda: self.update_requested.emit())
         self.about_action = self.menu.addAction('关于')
         self.about_action.triggered.connect(lambda: self.about_requested.emit())
+        self.menu.addSeparator()
+        self.diagnostics_action = self.menu.addAction('开启诊断模式')
+        self.diagnostics_action.setCheckable(True)
+        self.diagnostics_action.triggered.connect(
+            lambda checked: self.diagnostics_toggle_requested.emit(checked))
+        self.heard_action = self.menu.addAction('我能听到对方')
+        self.heard_action.setVisible(False)
+        self.heard_action.triggered.connect(lambda: self.heard_requested.emit())
+        self.export_action = self.menu.addAction('导出诊断包…')
+        self.export_action.setVisible(False)
+        self.export_action.triggered.connect(lambda: self.export_requested.emit())
         self.menu.addSeparator()
         self.quit_action = self.menu.addAction('退出')
         self.quit_action.triggered.connect(lambda: self.quit_requested.emit())
@@ -193,6 +207,13 @@ class TrayIcon(QObject):
         self.connect_action.setEnabled(can_connect and not capturing)
         self.disconnect_action.setVisible(capturing)
         self.disconnect_action.setEnabled(capturing)
+
+    def set_diagnostics(self, *, enabled, has_export=False):
+        self.diagnostics_action.setChecked(enabled)
+        self.diagnostics_action.setText(
+            '关闭诊断模式' if enabled else '开启诊断模式')
+        self.heard_action.setVisible(enabled)
+        self.export_action.setVisible(has_export)
 
     def set_update(self, text=None, *, enabled=False, visible=True):
         """Show the state-dependent update action; ``text=None`` hides it."""

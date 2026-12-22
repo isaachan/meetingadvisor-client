@@ -315,6 +315,10 @@ class Controller(QObject):
             if enabled and not self.diagnostics.enabled:
                 self.diagnostics.start()
                 changed = True
+                job = self.job
+                if job is not None and not job.finished:
+                    self.diagnostics.capture_started(str(job.session_id or ''), mic=True)
+                    self.diagnostics.record_stats(job.stats())
             elif not enabled and self.diagnostics.enabled:
                 self.diagnostics.stop()
                 changed = True

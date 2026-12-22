@@ -240,6 +240,28 @@ class AppSmokeTests(unittest.TestCase):
         self.assertFalse(config_mod.diagnostics_enabled(self.store))
         self.assertFalse(self.window.tray.heard_action.isVisible())
 
+    def test_enabling_diagnostics_during_capture_records_current_session(self):
+        self.login_with_stored_token()
+        self.controller.do_poll_sessions()
+        session = self.client.sessions_payload['sessions'][0]
+        session_id = session['recorder_command_args']['session']
+        self.controller.do_start_capture(session)
+        self.assertFalse(self.controller.diagnostics.enabled)
+
+        self.assertTrue(self.controller.do_set_diagnostics(True))
+        self.controller.poll_capture_stats()
+        self.controller.job.finish()
+        self.controller.poll_capture_stats()
+
+        directory = next((Path(self._temp.name) / 'diagnostics').glob('diag-*'))
+        events = [json.loads(line) for line in
+                  (directory / 'diagnostics.jsonl').read_text().splitlines()]
+        capture_events = [row for row in events if row['category'] == 'capture']
+        started = [row for row in capture_events if row['event'] == 'started']
+        self.assertEqual([row['session_id'] for row in started], [session_id])
+        self.assertIn('stats', [row['event'] for row in capture_events])
+        self.assertIn('finished', [row['event'] for row in capture_events])
+
     def _stub_updater(self):
         stub = StubUpdater()
         self.window.updater = stub

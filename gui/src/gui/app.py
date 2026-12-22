@@ -29,6 +29,7 @@ from .sessions import normalize_sessions
 from .auto_online import AutoReconnect, LocalMeetingPresence
 from .ui.pages import DashboardPage, LoginPage, SettingsDialog
 from .ui.permissions import PermissionsDialog
+from .ui.popup import PopupManager
 from .ui.tray import IDLE_COLOR, TrayIcon, brand_icon
 from .ui.update import DownloadDialog, ForcedDialog, RecommendedDialog
 from .update import KIND_FORCED, KIND_RECOMMENDED, Updater
@@ -326,6 +327,10 @@ class Controller(QObject):
         config_mod.save_notification_paused(self.store, enabled)
         self.notification_pause_changed.emit(enabled)
         return enabled
+
+    def do_clear_notification_history(self):
+        self.notification_store.clear()
+        self.notifications_changed.emit([])
 
     def _clear_notifications_state(self):
         config_mod.clear_notification_cursor(self.store)
@@ -649,6 +654,8 @@ class MainWindow(QMainWindow):
             config_mod.load_state(controller.store)['auto_connect'])
         self.settings_page.auto_start_checkbox.setChecked(
             config_mod.auto_start_enabled(controller.store))
+        self.settings_page.pause_notifications_checkbox.setChecked(
+            config_mod.notification_paused(controller.store))
         self.dashboard_page.set_auto_connect(
             config_mod.load_state(controller.store)['auto_connect'])
 
@@ -678,8 +685,23 @@ class MainWindow(QMainWindow):
         self.tray.diagnostics_toggle_requested.connect(self._toggle_diagnostics)
         self.tray.heard_requested.connect(self._on_heard_remote_audio)
         self.tray.export_requested.connect(self._export_diagnostics)
+        self.tray.notification_pause_requested.connect(
+            self._toggle_notifications_paused)
+        self.tray.notification_open_requested.connect(self._show_from_tray)
+        self.tray.clear_notifications_requested.connect(
+            self._clear_notification_history)
         self.tray.quit_requested.connect(self._tray_quit)
+        self.popup_manager = PopupManager(self)
+        self.popup_manager.activated.connect(self._show_from_tray)
         self.dashboard_page.visual_state_changed.connect(self._on_visual_state)
+        controller.notification_popup.connect(
+            self.popup_manager.show_notification)
+        controller.notifications_changed.connect(self._on_notifications_changed)
+        controller.notification_pause_changed.connect(
+            self._on_notification_pause_changed)
+        self.tray.set_notifications(
+            controller.notifications_history(),
+            paused=config_mod.notification_paused(controller.store))
         if self._app is not None:
             self._app.setQuitOnLastWindowClosed(False)
             self._app.installEventFilter(self)
@@ -817,10 +839,28 @@ class MainWindow(QMainWindow):
     def _on_visual_state(self, state):
         self.tray.set_state(**state)
 
+    def _on_notifications_changed(self, entries):
+        self.tray.set_notifications(
+            entries,
+            paused=config_mod.notification_paused(self.controller.store))
+
+    def _on_notification_pause_changed(self, paused):
+        self.settings_page.pause_notifications_checkbox.setChecked(paused)
+        self.tray.set_notifications(
+            self.controller.notifications_history(), paused=paused)
+
+    def _toggle_notifications_paused(self, checked):
+        self.controller.do_set_notifications_paused(checked)
+
+    def _clear_notification_history(self):
+        self.controller.do_clear_notification_history()
+
     def _show_from_tray(self):
         if self.controller.quitting:
             return
         self._hidden_to_tray = False
+        if QApplication.platformName() == 'cocoa':
+            platforms.activate_application()
         self.showNormal()
         self.activateWindow()
         self.raise_()
@@ -1198,6 +1238,7 @@ class MainWindow(QMainWindow):
         self._quitting = True
         self.controller.close_diagnostics()
         self.controller.stop_presence()
+        self.popup_manager.hide_all()
         if self.permissions_dialog is not None:
             self.permissions_dialog.close()
         self._close_recommended_dialog()
@@ -1212,7 +1253,7 @@ class MainWindow(QMainWindow):
         if self._frozen:
             self._update_timer.start()
 
-    def _save_server(self, url, auto_connect, auto_start):
+    def _save_server(self, url, auto_connect, auto_start, notifications_paused=False):
         try:
             value = config_mod.normalize_server_url(url)
             if self.controller.capturing and value != self.controller.server_url:
@@ -1224,6 +1265,7 @@ class MainWindow(QMainWindow):
                 return
             config_mod.save_auto_start(self.controller.store, auto_start)
             config_mod.save_auto_connect(self.controller.store, auto_connect)
+            self.controller.do_set_notifications_paused(notifications_paused)
             self.dashboard_page.set_auto_connect(auto_connect)
             if auto_connect:
                 self.controller._auto_attempted_session_id = None
@@ -1279,6 +1321,8 @@ class MainWindow(QMainWindow):
             config_mod.load_state(self.controller.store)['auto_connect'])
         self.settings_page.auto_start_checkbox.setChecked(
             config_mod.auto_start_enabled(self.controller.store))
+        self.settings_page.pause_notifications_checkbox.setChecked(
+            config_mod.notification_paused(self.controller.store))
         self.settings_page.url_edit.setEnabled(not self.controller.capturing)
         self.settings_page.restore_button.setEnabled(not self.controller.capturing)
         self.settings_page.logout_button.setEnabled(
@@ -1293,6 +1337,7 @@ class MainWindow(QMainWindow):
 
     def _poll_sessions(self):
         self.controller.run_async(self.controller.do_poll_sessions)
+        self.controller.run_async(self.controller.do_poll_notifications)
 
     def _start_capture(self, session):
         if self.controller.state == 'update_required':
@@ -1342,7 +1387,9 @@ def run(argv=None):
     LOG.info('gui starting')
     app = QApplication(sys.argv if argv is None else argv)
     app.setWindowIcon(brand_icon())
-    controller = Controller(config_mod.default_store(), permissions=default_permissions())
+    controller = Controller(config_mod.default_store(),
+                            permissions=default_permissions(),
+                            notifications_root=platforms.notification_root())
     try:
         autostart.set_enabled(config_mod.auto_start_enabled(controller.store))
     except OSError:

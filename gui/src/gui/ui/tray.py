@@ -6,6 +6,7 @@ double) restores the window; right click pops the menu exposing
 open/connect/disconnect/settings/quit.
 """
 import sys
+import time
 from functools import lru_cache
 from pathlib import Path
 
@@ -110,6 +111,9 @@ class TrayIcon(QObject):
     diagnostics_toggle_requested = Signal(bool)
     heard_requested = Signal()
     export_requested = Signal()
+    notification_pause_requested = Signal(bool)
+    notification_open_requested = Signal()
+    clear_notifications_requested = Signal()
     quit_requested = Signal()
 
     def __init__(self, parent=None):
@@ -142,6 +146,11 @@ class TrayIcon(QObject):
             lambda: self.update_requested.emit())
         self.about_action = self.menu.addAction('关于')
         self.about_action.triggered.connect(lambda: self.about_requested.emit())
+        self.notifications_menu = self.menu.addMenu('最近通知')
+        self.pause_action = self.menu.addAction('暂停桌面弹出')
+        self.pause_action.setCheckable(True)
+        self.pause_action.triggered.connect(
+            lambda checked: self.notification_pause_requested.emit(checked))
         self.menu.addSeparator()
         self.diagnostics_action = self.menu.addAction('开启诊断模式')
         self.diagnostics_action.setCheckable(True)
@@ -169,6 +178,8 @@ class TrayIcon(QObject):
         self.ensure_visible()
         if not self.tray.isVisible():
             self._retry_timer.start()
+        self._notification_entries = []
+        self.set_notifications([], paused=False)
         self.set_state(color=IDLE_COLOR, label='未登录')
 
     def ensure_visible(self):
@@ -207,6 +218,40 @@ class TrayIcon(QObject):
         self.connect_action.setEnabled(can_connect and not capturing)
         self.disconnect_action.setVisible(capturing)
         self.disconnect_action.setEnabled(capturing)
+
+    def set_notifications(self, entries, *, paused=False):
+        """Refresh the recent-notifications submenu and pause switch."""
+        self._notification_entries = list(entries or [])
+        self.pause_action.setChecked(bool(paused))
+        self.notifications_menu.clear()
+        if not self._notification_entries:
+            empty = self.notifications_menu.addAction('暂无通知')
+            empty.setEnabled(False)
+        else:
+            for entry in self._notification_entries[:50]:
+                action = self.notifications_menu.addAction(
+                    self._history_label(entry))
+                action.triggered.connect(
+                    lambda: self.notification_open_requested.emit())
+        self.notifications_menu.addSeparator()
+        self.clear_notifications_action = \
+            self.notifications_menu.addAction('清空最近通知')
+        self.clear_notifications_action.setEnabled(
+            bool(self._notification_entries))
+        self.clear_notifications_action.triggered.connect(
+            lambda: self.clear_notifications_requested.emit())
+
+    @staticmethod
+    def _history_label(entry):
+        title = entry.get('title') or entry.get('meeting_no') or ''
+        text = ' '.join(str(entry.get('text') or '').split())
+        if len(text) > 48:
+            text = text[:48] + '…'
+        created = entry.get('created_at')
+        stamp = ''
+        if isinstance(created, (int, float)) and created > 0:
+            stamp = time.strftime('%H:%M', time.localtime(created))
+        return ' · '.join(part for part in (stamp, title, text) if part) or '通知'
 
     def set_diagnostics(self, *, enabled, has_export=False):
         self.diagnostics_action.setChecked(enabled)

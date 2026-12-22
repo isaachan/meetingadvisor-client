@@ -35,6 +35,11 @@ def diagnostics_root() -> Path:
     return _impl().diagnostics_root()
 
 
+def notification_root() -> Path:
+    """Local folder for the desktop notification history file."""
+    return _impl().notification_root()
+
+
 def update_root() -> Path:
     """Where downloaded update archives are staged (not the install dir)."""
     return _impl().update_root()
@@ -48,3 +53,13 @@ def installer():
 def minimize_to_tray() -> bool:
     """macOS uses native Dock minimization; other platforms prefer the tray."""
     return _impl().minimize_to_tray()
+
+
+def configure_notification_window(widget, *, reapply: bool = False) -> bool:
+    """Apply native desktop-popup window attributes (macOS only)."""
+    return _impl().configure_notification_window(widget, reapply=reapply)
+
+
+def activate_application() -> None:
+    """Bring the app to the foreground after a user popup click (macOS only)."""
+    _impl().activate_application()

@@ -108,6 +108,7 @@ class MontereyController(Controller):
         kwargs.setdefault('capture_out_root', data_root() / 'recorder/audio')
         kwargs.setdefault('diagnostics_root', data_root() / 'diagnostics')
         kwargs.setdefault('log_dir', data_root() / 'logs')
+        kwargs.setdefault('notifications_root', data_root())
         kwargs.setdefault('local_presence', LocalMeetingPresence(detector_factory=lambda:
             MacFeishuMuteDetector(binary=helper_path('monterey_mute'))))
         super().__init__(store, **kwargs)
@@ -204,7 +205,7 @@ class MontereyWindow(MainWindow):
         QMessageBox.about(self, '关于会参谋',
                           f'会参谋 {__version__} · Monterey r{REVISION}\n最低 macOS 12.3（arm64）')
 
-    def _save_server(self, url, auto_connect, auto_start):
+    def _save_server(self, url, auto_connect, auto_start, notifications_paused=False):
         try:
             value = config.normalize_server_url(url)
             if self.controller.capturing and value != self.controller.server_url:
@@ -212,6 +213,7 @@ class MontereyWindow(MainWindow):
             startup.set_enabled(auto_start)
             config.save_auto_start(self.controller.store, auto_start)
             config.save_auto_connect(self.controller.store, auto_connect)
+            self.controller.do_set_notifications_paused(notifications_paused)
             self.dashboard_page.set_auto_connect(auto_connect)
             if auto_connect:
                 self.controller._auto_attempted_session_id = None

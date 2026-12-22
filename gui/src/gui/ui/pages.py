@@ -23,7 +23,7 @@ BASE_STYLE = '''
 
 
 class SettingsPage(QWidget):
-    saved = Signal(str, bool, bool)
+    saved = Signal(str, bool, bool, bool)
     logout_clicked = Signal()
 
     def __init__(self, parent=None):
@@ -42,6 +42,9 @@ class SettingsPage(QWidget):
         self.auto_start_checkbox = QCheckBox('开机自动启动')
         self.auto_start_checkbox.setChecked(DEFAULT_AUTO_START)
         layout.addWidget(self.auto_start_checkbox)
+        self.pause_notifications_checkbox = QCheckBox('暂停桌面弹出')
+        self.pause_notifications_checkbox.setChecked(False)
+        layout.addWidget(self.pause_notifications_checkbox)
         self.error_label = QLabel('')
         self.error_label.setStyleSheet('color: #c6504b')
         layout.addWidget(self.error_label)
@@ -61,12 +64,14 @@ class SettingsPage(QWidget):
 
     def _emit_saved(self):
         self.saved.emit(self.url_edit.text().strip(), self.auto_checkbox.isChecked(),
-                        self.auto_start_checkbox.isChecked())
+                        self.auto_start_checkbox.isChecked(),
+                        self.pause_notifications_checkbox.isChecked())
 
     def _restore_defaults(self):
         self.url_edit.setText(DEFAULT_SERVER_URL)
         self.auto_checkbox.setChecked(DEFAULT_AUTO_CONNECT)
         self.auto_start_checkbox.setChecked(DEFAULT_AUTO_START)
+        self.pause_notifications_checkbox.setChecked(False)
         self.show_error('')
 
     def show_error(self, message):

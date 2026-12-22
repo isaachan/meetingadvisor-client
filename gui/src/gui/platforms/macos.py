@@ -1,14 +1,155 @@
 """macOS policy: SCK loopback, mute-gated Feishu mic, Application Support."""
+import ctypes
+import logging
 import os
 import shlex
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import Any
 
 from .base import ManualUpdateRequired
 
+LOG = logging.getLogger(__name__)
 EXTRACTED_BUNDLE = 'MeetingAdvisor.app'
+
+# NSWindowStyleMaskNonactivatingPanel and NSWindowCollectionBehavior bits.
+NONACTIVATING_PANEL = 1 << 7
+CAN_JOIN_ALL_SPACES = 1 << 0
+STATIONARY = 1 << 4
+FULL_SCREEN_AUXILIARY = 1 << 8
+STATUS_WINDOW_LEVEL = 25
+
+
+class _ObjC:
+    def __init__(self):
+        self.lib: Any = ctypes.CDLL('/usr/lib/libobjc.A.dylib')
+        self.lib.sel_registerName.argtypes = [ctypes.c_char_p]
+        self.lib.sel_registerName.restype = ctypes.c_void_p
+        self.lib.objc_getClass.argtypes = [ctypes.c_char_p]
+        self.lib.objc_getClass.restype = ctypes.c_void_p
+        pointer = ctypes.cast(self.lib.objc_msgSend, ctypes.c_void_p).value
+        if pointer is None:
+            raise OSError('objc_msgSend unavailable')
+        self.msg: int = pointer
+        self._selectors: dict[str, int] = {}
+
+    def sel(self, name: str) -> int:
+        if name not in self._selectors:
+            value = self.lib.sel_registerName(name.encode())
+            self._selectors[name] = int(value)
+        return self._selectors[name]
+
+    def cls(self, name: str) -> int:
+        return int(self.lib.objc_getClass(name.encode()))
+
+    def call(self, restype, argtypes, ptr: int, selector: str, *args):
+        prototype = ctypes.CFUNCTYPE(
+            restype, ctypes.c_void_p, ctypes.c_void_p, *argtypes)
+        return prototype(self.msg)(ptr, self.sel(selector), *args)
+
+    def ptr(self, ptr: int, selector: str) -> int:
+        return int(self.call(ctypes.c_void_p, [], ptr, selector) or 0)
+
+    def void(self, ptr: int, selector: str) -> None:
+        self.call(None, [], ptr, selector)
+
+    def void_bool(self, ptr: int, selector: str, value: bool) -> None:
+        self.call(None, [ctypes.c_bool], ptr, selector, value)
+
+    def void_long(self, ptr: int, selector: str, value: int) -> None:
+        self.call(None, [ctypes.c_long], ptr, selector, value)
+
+    def void_ulong(self, ptr: int, selector: str, value: int) -> None:
+        self.call(None, [ctypes.c_ulong], ptr, selector, value)
+
+    def ulong(self, ptr: int, selector: str) -> int:
+        return int(self.call(ctypes.c_ulong, [], ptr, selector))
+
+    def long(self, ptr: int, selector: str) -> int:
+        return int(self.call(ctypes.c_long, [], ptr, selector))
+
+    def boolean(self, ptr: int, selector: str) -> bool:
+        return bool(self.call(ctypes.c_bool, [], ptr, selector))
+
+    def responds(self, ptr: int, selector: str) -> bool:
+        return bool(self.call(ctypes.c_bool, [ctypes.c_void_p], ptr,
+                              'respondsToSelector:', self.sel(selector)))
+
+
+_OBJC: _ObjC | None = None
+
+
+def _objc() -> _ObjC:
+    global _OBJC
+    if _OBJC is None:
+        _OBJC = _ObjC()
+    return _OBJC
+
+
+def configure_notification_window(widget, *, reapply: bool = False) -> bool:
+    """Make a Qt popup float over fullscreen apps without stealing focus.
+
+    Re-applies only window-level properties (values unchanged are skipped);
+    the PoC's global Accessory activation policy and repeated
+    orderFrontRegardless are deliberately not used.
+    """
+    if sys.platform != 'darwin':
+        return False
+    try:
+        objc = _objc()
+        window = objc.ptr(int(widget.winId()), 'window')
+        if not window:
+            return False
+        first = not bool(getattr(widget, '_desktop_popup_native', False))
+        if objc.responds(window, 'styleMask') and \
+                objc.responds(window, 'setStyleMask:'):
+            style = objc.ulong(window, 'styleMask')
+            wanted = style | NONACTIVATING_PANEL
+            if wanted != style:
+                objc.void_ulong(window, 'setStyleMask:', wanted)
+        if objc.responds(window, 'collectionBehavior') and \
+                objc.responds(window, 'setCollectionBehavior:'):
+            behavior = objc.ulong(window, 'collectionBehavior')
+            wanted = behavior | CAN_JOIN_ALL_SPACES | STATIONARY | \
+                FULL_SCREEN_AUXILIARY
+            if wanted != behavior:
+                objc.void_ulong(window, 'setCollectionBehavior:', wanted)
+        if objc.responds(window, 'level') and \
+                objc.responds(window, 'setLevel:'):
+            if objc.long(window, 'level') != STATUS_WINDOW_LEVEL:
+                objc.void_long(window, 'setLevel:', STATUS_WINDOW_LEVEL)
+        if objc.responds(window, 'hidesOnDeactivate') and \
+                objc.responds(window, 'setHidesOnDeactivate:'):
+            if objc.boolean(window, 'hidesOnDeactivate'):
+                objc.void_bool(window, 'setHidesOnDeactivate:', False)
+        if objc.responds(window, 'canHide') and \
+                objc.responds(window, 'setCanHide:'):
+            if objc.boolean(window, 'canHide'):
+                objc.void_bool(window, 'setCanHide:', False)
+        if first and objc.responds(window, 'orderFrontRegardless'):
+            objc.void(window, 'orderFrontRegardless')
+            try:
+                setattr(widget, '_desktop_popup_native', True)
+            except Exception:  # noqa: BLE001 - best effort marker
+                pass
+        return True
+    except Exception:  # noqa: BLE001 - popups must never break the client
+        LOG.debug('cannot configure macOS notification window', exc_info=True)
+        return False
+
+
+def activate_application() -> None:
+    if sys.platform != 'darwin':
+        return
+    try:
+        objc = _objc()
+        app = objc.ptr(objc.cls('NSApplication'), 'sharedApplication')
+        if app and objc.responds(app, 'activateIgnoringOtherApps:'):
+            objc.void_bool(app, 'activateIgnoringOtherApps:', True)
+    except Exception:  # noqa: BLE001 - activation is best effort
+        LOG.debug('cannot activate macOS application', exc_info=True)
 
 
 def create_sources(mic_enabled: bool) -> list:
@@ -31,6 +172,10 @@ def log_root() -> Path:
 
 def diagnostics_root() -> Path:
     return Path.home() / 'Library' / 'Application Support' / 'gui' / 'diagnostics'
+
+
+def notification_root() -> Path:
+    return Path.home() / 'Library' / 'Application Support' / 'gui'
 
 
 def update_root() -> Path:

@@ -36,6 +36,20 @@ def diagnostics_root() -> Path:
     return root / 'gui' / 'diagnostics'
 
 
+def notification_root() -> Path:
+    base = os.environ.get('LOCALAPPDATA')
+    root = Path(base) if base else Path.home() / 'AppData' / 'Local'
+    return root / 'gui'
+
+
+def configure_notification_window(widget, *, reapply: bool = False) -> bool:
+    return False
+
+
+def activate_application() -> None:
+    return None
+
+
 def update_root() -> Path:
     base = os.environ.get('LOCALAPPDATA')
     root = Path(base) if base else Path.home() / 'AppData' / 'Local'

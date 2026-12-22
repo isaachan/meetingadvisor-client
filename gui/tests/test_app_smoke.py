@@ -113,6 +113,44 @@ class AppSmokeTests(unittest.TestCase):
             register.assert_called_with(True)
             self.assertTrue(config_mod.auto_start_enabled(self.store))
 
+    def test_notification_pause_tray_history_and_popup_wiring(self):
+        self.login_with_stored_token()
+        self.controller.do_poll_sessions()
+        self.window._open_settings()
+        page = self.window.settings_page
+        self.assertFalse(page.pause_notifications_checkbox.isChecked())
+        page.pause_notifications_checkbox.setChecked(True)
+        with patch('gui.app.autostart.set_enabled'):
+            page._emit_saved()
+        self.assertTrue(config_mod.notification_paused(self.store))
+        self.assertTrue(self.window.tray.pause_action.isChecked())
+
+        paused_event = {
+            'id': 'n1', 'kind': 'reply', 'category': 'reply', 'title': '周会',
+            'meeting_no': '111', 'session_id': 's-1', 'text': '暂停时仍入历史',
+            'created_at': 100.0, 'popup': True, 'cursor': 'n1'}
+        self.client.notifications_payload = {
+            'notifications': [paused_event], 'next_cursor': 'c1'}
+        self.controller.do_poll_notifications()
+        self.assertIsNone(self.window.popup_manager.reply_card)
+        self.assertEqual(self.controller.notifications_history()[0]['id'], 'n1')
+        labels = [action.text()
+                  for action in self.window.tray.notifications_menu.actions()]
+        self.assertTrue(any('暂停时仍入历史' in label for label in labels))
+
+        self.window.tray.pause_action.trigger()
+        self.assertFalse(config_mod.notification_paused(self.store))
+        self.window.tray.clear_notifications_action.trigger()
+        self.assertEqual(self.controller.notifications_history(), [])
+        self.assertEqual(config_mod.notification_cursor(self.store), 'c1')
+
+        reply = dict(paused_event, id='n2', text='新回复', cursor='n2')
+        self.client.notifications_payload = {
+            'notifications': [reply], 'next_cursor': 'c2'}
+        self.controller.do_poll_notifications()
+        self.assertIsNotNone(self.window.popup_manager.reply_card)
+        self.assertEqual(self.window.popup_manager.reply_card.notification['id'], 'n2')
+
     def test_auto_start_registration_failure_keeps_preference_and_settings(self):
         self.login_with_stored_token()
         self.window._open_settings()
@@ -1155,6 +1193,9 @@ class ScriptedClient:
                                                    'session': 's-1', 'event': 'c/e',
                                                    'url': 'ws://h:8400/ingest',
                                                    'token': 'st-x', 'mic': False}}]}
+        self.notifications_payload = {'notifications': [], 'next_cursor': None}
+        self.notifications_error = None
+        self.notifications_calls = []
 
     def login_start(self):
         if self.start_error is not None:
@@ -1172,6 +1213,12 @@ class ScriptedClient:
         if self.sessions_error is not None:
             raise self.sessions_error
         return self.sessions_payload
+
+    def notifications(self, token, *, after=None, limit=50):
+        self.notifications_calls.append((token, after, limit))
+        if self.notifications_error is not None:
+            raise self.notifications_error
+        return dict(self.notifications_payload)
 
     def logout(self, token):
         return {'ok': True}

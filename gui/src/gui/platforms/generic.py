@@ -34,6 +34,18 @@ def diagnostics_root() -> Path:
     return Path.home() / '.local' / 'state' / 'gui' / 'diagnostics'
 
 
+def notification_root() -> Path:
+    return Path.home() / '.local' / 'state' / 'gui'
+
+
+def configure_notification_window(widget, *, reapply: bool = False) -> bool:
+    return False
+
+
+def activate_application() -> None:
+    return None
+
+
 def update_root() -> Path:
     return Path.home() / '.local' / 'state' / 'gui' / 'updates'
 

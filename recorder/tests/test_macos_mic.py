@@ -104,13 +104,15 @@ class MacMicTests(unittest.TestCase):
 
     def test_stats_exposes_meeting_presence_independent_of_mute(self):
         self.detector.state = {'known': False, 'muted': None, 'detail': '',
-                               'in_meeting': False}
+                               'in_meeting': False, 'source': 'error'}
         self.source._tick()
         self.assertFalse(self.source.stats()['in_meeting'])
+        self.assertEqual(self.source.stats()['source'], 'error')
         self.detector.state = {'known': True, 'muted': True, 'detail': '',
-                               'in_meeting': True}
+                               'in_meeting': True, 'source': 'meeting_state'}
         self.source._tick()
         self.assertTrue(self.source.stats()['in_meeting'])
+        self.assertEqual(self.source.stats()['source'], 'meeting_state')
 
     @unittest.skipUnless(sys.platform == 'darwin', 'Swift helper requires macOS')
     def test_speaking_levels_keep_stream_open_and_mute_or_unknown_close_it(self):

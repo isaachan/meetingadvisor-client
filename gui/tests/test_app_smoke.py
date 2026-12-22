@@ -581,6 +581,32 @@ class AppSmokeTests(unittest.TestCase):
         self.assertEqual(page.orb.color, '#38a976')
         self.assertEqual(page.status_label.text(), '已上线')
 
+    def test_mic_detector_failure_does_not_redden_working_loopback(self):
+        self.login_with_stored_token()
+        self.controller.do_poll_sessions()
+        session = self.client.sessions_payload['sessions'][0]
+        page = self.window.dashboard_page
+        page.start_run(session)
+        for source in ('error', 'stale', 'stopped', 'route'):
+            with self.subTest(source=source):
+                page.update_stats({
+                    'state': 'running', 'session_id': session['session_id'],
+                    'sources': {'loopback': {'connected': True},
+                                'mic': {'capture': {'state': 'unknown',
+                                                    'in_meeting': False,
+                                                    'source': source}}}})
+                self.assertEqual(page.orb.color, '#38a976')
+                self.assertEqual(page.status_label.text(), '已上线')
+        # A real "no meeting window" reading still reddens the orb (T30).
+        page.update_stats({
+            'state': 'running', 'session_id': session['session_id'],
+            'sources': {'loopback': {'connected': True},
+                        'mic': {'capture': {'state': 'unknown',
+                                            'in_meeting': False,
+                                            'source': 'none'}}}})
+        self.assertEqual(page.orb.color, '#d8645e')
+        self.assertEqual(page.status_label.text(), '等待开会')
+
     def test_offline_poll_failure_does_not_redden_working_capture(self):
         self.login_with_stored_token()
         self.controller.do_poll_sessions()

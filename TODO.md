@@ -1,5 +1,7 @@
 # 待办
 
+- [x] **T72 · mic 检测器异常时按 loopback 回退状态颜色**（2026-12-22）：recorder 的 macOS/Windows mic `stats()` 带出检测器 `source`；GUI 仅在 `source` 为 `error`/`stale`/`stopped`/`route` 时把 `in_meeting` 视为未知，避免检测器故障把正在上传的 loopback 会话误判红圈；真实未开会（source `none`）仍按 T30 显示「等待开会」。recorder/GUI ruff/pyright/单测通过。
+
 - [x] **T71 · 自动上线采集期间停止本机在会检测器**（2026-12-22）：自动会话开始采集前调用 `stop_presence()`，避免自动上线用的 presence 检测器与采集 mic 源自带检测器并发抢资源；采集结束后按需懒启动恢复。新增回归覆盖采集开始后停止、结束后重启；GUI ruff/pyright/单测通过。
 
 - [x] **T70 · `GUI release` 改为仅人工触发**（2026-12-21）：移除 `gui-release.yml` 的 `push`/`paths` 自动触发，仅保留 `workflow_dispatch`；同步更新 `AGENTS.md` 发布规则与 `release` skill（push 后需手动 `gh workflow run "GUI release"`）。

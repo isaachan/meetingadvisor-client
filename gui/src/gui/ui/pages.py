@@ -6,6 +6,11 @@ from PySide6.QtWidgets import (QCheckBox, QDialog, QHBoxLayout, QLabel,
 
 from ..config import DEFAULT_AUTO_CONNECT, DEFAULT_AUTO_START, DEFAULT_SERVER_URL
 
+# Detector sources that cannot distinguish "not in a meeting" from a failed or
+# unavailable reading. Treat their in_meeting value as unknown so a broken mic
+# detector does not redden a session whose loopback uplink is working.
+UNRELIABLE_PRESENCE_SOURCES = frozenset({'error', 'stale', 'stopped', 'route'})
+
 BASE_STYLE = '''
     QWidget { background: #f7f8fa; color: #263242; font-size: 14px; }
     QLabel { background: transparent; }
@@ -275,7 +280,8 @@ class DashboardPage(QWidget):
                 self.mic_uplink_hint = '正在重连'
             else:
                 self.mic_uplink_hint = '正在连接'
-        self.in_meeting = mic_capture.get('in_meeting')
+        self.in_meeting = (None if mic_capture.get('source') in UNRELIABLE_PRESENCE_SOURCES
+                           else mic_capture.get('in_meeting'))
         # The loopback uplink is the meeting audio and decides whether we are
         # uploading. But on Windows it attaches to the always-running Feishu
         # process and uploads silence when no meeting is active, so connectivity

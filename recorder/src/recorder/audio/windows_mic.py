@@ -140,7 +140,7 @@ class WindowsMicSource(AudioSource):
         self._candidate = None
         self._candidate_since = 0.0
         self._status = {'state': 'unknown', 'detail': '等待飞书麦克风状态',
-                        'device': None, 'in_meeting': False}
+                        'device': None, 'in_meeting': False, 'source': 'none'}
         self._finished = False
         self._silence_at = None
         self.session_id = None
@@ -280,13 +280,14 @@ class WindowsMicSource(AudioSource):
 
     def _apply_device_state(self, state):
         in_meeting = bool(state.get('in_meeting', False))
+        source = state.get('source', 'unknown')
         allowed = state.get('known') and state.get('muted') is False and not self._manual_pause
         if not allowed:
             self._close_stream()
             mode = 'muted' if state.get('known') and state.get('muted') else 'unknown'
             detail = '本地采集已暂停' if self._manual_pause else state.get('detail', '')
             self._status = {'state': mode, 'detail': detail,
-                            'device': None, 'in_meeting': in_meeting}
+                            'device': None, 'in_meeting': in_meeting, 'source': source}
             return
         try:
             try:
@@ -296,7 +297,7 @@ class WindowsMicSource(AudioSource):
             if not device:
                 self._close_stream()
                 self._status = {'state': 'no_device', 'detail': '没有默认麦克风',
-                                'device': None, 'in_meeting': in_meeting}
+                                'device': None, 'in_meeting': in_meeting, 'source': source}
                 return
             if self._device and self._device['id'] != device['id']:
                 if self._candidate != device['id']:
@@ -311,11 +312,12 @@ class WindowsMicSource(AudioSource):
             if self._stream is None:
                 self._open_stream(device)
             self._status = {'state': 'open', 'detail': state.get('detail', ''),
-                            'device': device['name'], 'in_meeting': in_meeting}
+                            'device': device['name'], 'in_meeting': in_meeting,
+                            'source': source}
         except Exception as exc:
             self._close_stream()
             self._status = {'state': 'error', 'detail': str(exc),
-                            'device': None, 'in_meeting': in_meeting}
+                            'device': None, 'in_meeting': in_meeting, 'source': source}
 
     def _run(self):
         cleanup = None
@@ -326,7 +328,8 @@ class WindowsMicSource(AudioSource):
                     cleanup = initialize()
                 except Exception as exc:
                     self._status = {'state': 'error', 'detail': str(exc),
-                                    'device': None, 'in_meeting': False}
+                                    'device': None, 'in_meeting': False,
+                                    'source': 'error'}
                     self._diagnose({'source': 'backend_init'})
                     while not self._stop.is_set():
                         self._silence()

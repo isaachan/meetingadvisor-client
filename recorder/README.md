@@ -73,3 +73,6 @@ swiftc -O -parse-as-library tools/probe_macos_mute.swift -o /tmp/probe_macos_mut
 # 手动取消静音后：
 /tmp/probe_macos_mute /tmp/feishu-mute-probe/unmuted
 ```
+
+Windows 静音检测的日志字段、误判他人图标的事故记录与后续排查步骤见
+[`docs/plans/2026-12-23-windows-mic-mute-diagnosis.md`](../docs/plans/2026-12-23-windows-mic-mute-diagnosis.md)。

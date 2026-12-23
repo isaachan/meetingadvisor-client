@@ -31,6 +31,8 @@ KEY_NOTIFICATION_PAUSED = 'notification_paused'
 
 # 首开免配置：未显式保存过地址时使用的默认会参谋服务器（docs/DEPLOYMENT.md）。
 DEFAULT_SERVER_URL = 'http://meetingadvisor-admin.nioint.com'
+# 开发者测试口子：设置后覆盖默认/已保存的服务器地址，不落盘。
+SERVER_URL_ENV = 'GUI_SERVER_URL'
 DEFAULT_AUTO_CONNECT = True
 DEFAULT_AUTO_START = True
 
@@ -224,6 +226,17 @@ def normalize_server_url(url):
     if len(value) > 512:
         raise ValueError('server url too long')
     return value
+
+
+def server_url(store):
+    """Effective server base URL, with the developer env override."""
+    override = os.environ.get(SERVER_URL_ENV, '').strip()
+    if override:
+        try:
+            return normalize_server_url(override)
+        except ValueError:
+            LOG.warning('ignoring invalid %s: %r', SERVER_URL_ENV, override)
+    return store.get(KEY_SERVER_URL) or DEFAULT_SERVER_URL
 
 
 def load_state(store):

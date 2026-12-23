@@ -555,18 +555,30 @@ class AppSmokeTests(unittest.TestCase):
         self.assertIsNotNone(self.window._recommended_dialog)
         self.window._close_recommended_dialog()
 
-    def test_settings_saves_auto_connect_and_server_change_relogs(self):
+    def test_settings_saves_auto_connect_and_hides_server_url(self):
         self.login_with_stored_token()
         self.window.tray.settings_action.trigger()
-        self.window.settings_page.auto_checkbox.setChecked(True)
-        self.window.settings_page._emit_saved()
+        page = self.window.settings_page
+        self.assertFalse(hasattr(page, 'url_edit'))
+        texts = [label.text() for label in page.findChildren(QLabel)]
+        self.assertNotIn('服务器', texts)
+        page.auto_checkbox.setChecked(True)
+        page._emit_saved()
         self.assertTrue(config_mod.load_state(self.store)['auto_connect'])
         self.assertEqual(self.controller.state, 'listing')
+        self.assertEqual(self.controller.server_url,
+                         config_mod.DEFAULT_SERVER_URL)
+        self.assertEqual(self.controller.token, 'dt-x')
+
+    def test_settings_save_keeps_stored_server_and_token(self):
+        config_mod.save_server_url(self.store, 'https://custom.internal')
+        self.login_with_stored_token()
         self.controller.do_edit_server()
-        self.window.settings_page.url_edit.setText('https://new.internal/')
+        self.window.settings_page.auto_checkbox.setChecked(True)
         self.window.settings_page._emit_saved()
-        self.assertEqual(self.controller.state, 'login')
-        self.assertIsNone(config_mod.load_state(self.store)['device_token'])
+        self.assertEqual(self.controller.server_url, 'https://custom.internal')
+        self.assertEqual(self.controller.token, 'dt-x')
+        self.assertEqual(self.controller.state, 'listing')
 
     def test_closing_settings_restores_previous_state(self):
         self.login_with_stored_token()
@@ -584,43 +596,30 @@ class AppSmokeTests(unittest.TestCase):
         self.window.settings_dialog.reject()
         self.assertEqual(self.controller.state, 'capturing')
 
-    def test_invalid_server_keeps_settings(self):
-        self.controller.do_boot()
-        self.controller.do_edit_server()
-        self.window.settings_page.url_edit.setText('ftp://bad')
-        self.window.settings_page._emit_saved()
-        self.assertEqual(self.controller.state, 'settings')
-        self.assertIn('http', self.window.settings_page.error_label.text())
-
     def test_restore_defaults_updates_form_and_saves_on_done(self):
+        config_mod.save_server_url(self.store, 'https://custom.internal')
         self.login_with_stored_token()
         self.controller.do_edit_server()
         page = self.window.settings_page
-        page.url_edit.setText('https://unsaved.internal')
         page.auto_checkbox.setChecked(False)
         page.show_error('invalid settings')
         self.assertEqual(page.restore_button.text(), '恢复默认')
         page.restore_button.click()
-        self.assertEqual(page.url_edit.text(), config_mod.DEFAULT_SERVER_URL)
         self.assertTrue(page.auto_checkbox.isChecked())
         self.assertEqual(page.error_label.text(), '')
         self.assertFalse(config_mod.auto_connect_enabled(self.store))
         page._emit_saved()
         self.assertTrue(config_mod.auto_connect_enabled(self.store))
-        self.assertEqual(self.controller.server_url, config_mod.DEFAULT_SERVER_URL)
+        self.assertEqual(self.controller.server_url, 'https://custom.internal')
         self.assertEqual(self.controller.token, 'dt-x')
 
-    def test_restoring_default_server_restarts_login_when_saved(self):
+    def test_developer_server_override_used_for_connection(self):
         config_mod.save_server_url(self.store, 'https://custom.internal')
         self.login_with_stored_token()
-        self.controller.do_edit_server()
-        page = self.window.settings_page
-        page.restore_button.click()
+        with patch.dict(os.environ,
+                        {config_mod.SERVER_URL_ENV: 'https://dev.internal/'}):
+            self.assertEqual(self.controller.server_url, 'https://dev.internal')
         self.assertEqual(self.controller.server_url, 'https://custom.internal')
-        page._emit_saved()
-        self.assertEqual(self.controller.server_url, config_mod.DEFAULT_SERVER_URL)
-        self.assertIsNone(self.controller.token)
-        self.assertEqual(self.controller.state, 'login')
 
     def test_single_session_discovery_requires_no_selection(self):
         self.login_with_stored_token()
@@ -908,8 +907,7 @@ class AppSmokeTests(unittest.TestCase):
         self.controller.do_poll_sessions()
         self.controller.do_edit_server()
         self.assertEqual(self.controller.state, 'settings')
-        self.assertFalse(self.window.settings_page.url_edit.isEnabled())
-        self.assertFalse(self.window.settings_page.restore_button.isEnabled())
+        self.assertTrue(self.window.settings_page.restore_button.isEnabled())
         self.window.settings_page.auto_checkbox.setChecked(False)
         self.window.settings_page._emit_saved()
         self.assertEqual(self.controller.state, 'capturing')

@@ -57,6 +57,17 @@ class MemoryStoreTests(unittest.TestCase):
         self.assertEqual(config.normalize_server_url(config.DEFAULT_SERVER_URL),
                          config.DEFAULT_SERVER_URL)
 
+    def test_server_url_env_override(self):
+        store = config.MemoryConfigStore()
+        config.save_server_url(store, 'https://custom.internal')
+        self.assertEqual(config.server_url(store), 'https://custom.internal')
+        with mock.patch.dict(os.environ, {config.SERVER_URL_ENV: 'https://dev.internal/'}):
+            self.assertEqual(config.server_url(store), 'https://dev.internal')
+        with mock.patch.dict(os.environ, {config.SERVER_URL_ENV: 'ftp://bad'}):
+            self.assertEqual(config.server_url(store), 'https://custom.internal')
+        with mock.patch.dict(os.environ, {config.SERVER_URL_ENV: ''}):
+            self.assertEqual(config.server_url(store), 'https://custom.internal')
+
     def test_device_token_validation(self):
         store = config.MemoryConfigStore()
         for bad in ('', None, 5):

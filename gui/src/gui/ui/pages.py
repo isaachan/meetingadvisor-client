@@ -2,9 +2,9 @@
 from PySide6.QtCore import QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (QCheckBox, QDialog, QHBoxLayout, QLabel,
-                               QLineEdit, QPushButton, QVBoxLayout, QWidget)
+                               QPushButton, QVBoxLayout, QWidget)
 
-from ..config import DEFAULT_AUTO_CONNECT, DEFAULT_AUTO_START, DEFAULT_SERVER_URL
+from ..config import DEFAULT_AUTO_CONNECT, DEFAULT_AUTO_START
 
 # Detector sources that cannot distinguish "not in a meeting" from a failed or
 # unavailable reading. Treat their in_meeting value as unknown so a broken mic
@@ -23,7 +23,7 @@ BASE_STYLE = '''
 
 
 class SettingsPage(QWidget):
-    saved = Signal(str, bool, bool, bool)
+    saved = Signal(bool, bool, bool)
     logout_clicked = Signal()
     diagnostics_toggled = Signal(bool)
     heard_clicked = Signal()
@@ -36,10 +36,6 @@ class SettingsPage(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 24, 24, 24)
         layout.setSpacing(16)
-        layout.addWidget(QLabel('服务器'))
-        self.url_edit = QLineEdit()
-        self.url_edit.setPlaceholderText(DEFAULT_SERVER_URL)
-        layout.addWidget(self.url_edit)
         self.auto_checkbox = QCheckBox('发现会话后自动连接')
         self.auto_checkbox.setChecked(DEFAULT_AUTO_CONNECT)
         layout.addWidget(self.auto_checkbox)
@@ -87,12 +83,11 @@ class SettingsPage(QWidget):
         layout.addLayout(buttons)
 
     def _emit_saved(self):
-        self.saved.emit(self.url_edit.text().strip(), self.auto_checkbox.isChecked(),
+        self.saved.emit(self.auto_checkbox.isChecked(),
                         self.auto_start_checkbox.isChecked(),
                         self.pause_notifications_checkbox.isChecked())
 
     def _restore_defaults(self):
-        self.url_edit.setText(DEFAULT_SERVER_URL)
         self.auto_checkbox.setChecked(DEFAULT_AUTO_CONNECT)
         self.auto_start_checkbox.setChecked(DEFAULT_AUTO_START)
         self.pause_notifications_checkbox.setChecked(False)

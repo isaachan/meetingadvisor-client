@@ -119,8 +119,7 @@ class Controller(QObject):
 
     @property
     def server_url(self):
-        stored = config_mod.load_state(self.store)['server_url']
-        return stored or config_mod.DEFAULT_SERVER_URL
+        return config_mod.server_url(self.store)
 
     def do_boot(self):
         if config_mod.diagnostics_enabled(self.store):
@@ -647,7 +646,6 @@ class MainWindow(QMainWindow):
         self.dashboard_page = DashboardPage()
         for page in (self.login_page, self.dashboard_page):
             self.stack.addWidget(page)
-        self.settings_page.url_edit.setText(controller.server_url)
         self.settings_page.auto_checkbox.setChecked(
             config_mod.load_state(controller.store)['auto_connect'])
         self.settings_page.auto_start_checkbox.setChecked(
@@ -1234,23 +1232,20 @@ class MainWindow(QMainWindow):
         if self._frozen:
             self._update_timer.start()
 
-    def _save_server(self, url, auto_connect, auto_start, notifications_paused=False):
+    def _save_server(self, auto_connect, auto_start, notifications_paused=False):
         try:
-            value = config_mod.normalize_server_url(url)
-            if self.controller.capturing and value != self.controller.server_url:
-                raise ValueError('请先断开连接，再更改服务器')
-            try:
-                autostart.set_enabled(auto_start)
-            except OSError as exc:
-                self.settings_page.show_error(f'无法设置开机自动启动：{exc}')
-                return
-            config_mod.save_auto_start(self.controller.store, auto_start)
-            config_mod.save_auto_connect(self.controller.store, auto_connect)
-            self.controller.do_set_notifications_paused(notifications_paused)
-            self.dashboard_page.set_auto_connect(auto_connect)
-            if auto_connect:
-                self.controller._auto_attempted_session_id = None
-            self.controller.do_save_server(value)
+            autostart.set_enabled(auto_start)
+        except OSError as exc:
+            self.settings_page.show_error(f'无法设置开机自动启动：{exc}')
+            return
+        config_mod.save_auto_start(self.controller.store, auto_start)
+        config_mod.save_auto_connect(self.controller.store, auto_connect)
+        self.controller.do_set_notifications_paused(notifications_paused)
+        self.dashboard_page.set_auto_connect(auto_connect)
+        if auto_connect:
+            self.controller._auto_attempted_session_id = None
+        try:
+            self.controller.do_save_server(self.controller.server_url)
         except ValueError as exc:
             self.settings_page.show_error(str(exc))
 
@@ -1297,7 +1292,6 @@ class MainWindow(QMainWindow):
                 self._stats_timer.stop()
 
     def _open_settings(self):
-        self.settings_page.url_edit.setText(self.controller.server_url)
         self.settings_page.auto_checkbox.setChecked(
             config_mod.load_state(self.controller.store)['auto_connect'])
         self.settings_page.auto_start_checkbox.setChecked(
@@ -1307,8 +1301,6 @@ class MainWindow(QMainWindow):
         self._on_diagnostics_changed(
             self.controller.diagnostics.enabled,
             self.controller.diagnostics.has_exportable())
-        self.settings_page.url_edit.setEnabled(not self.controller.capturing)
-        self.settings_page.restore_button.setEnabled(not self.controller.capturing)
         self.settings_page.logout_button.setEnabled(
             self.controller.token is not None and not self.controller.capturing)
         self.settings_page.show_error('')

@@ -185,7 +185,7 @@ class UIAndControllerTests(unittest.TestCase):
         self.controller.do_save_server = Mock()
         with patch('monterey_client.startup.set_enabled') as legacy, \
                 patch('gui.autostart.set_enabled', side_effect=AssertionError('standard registration')):
-            self.window._save_server('https://example.com', True, True)
+            self.window._save_server(True, True)
         legacy.assert_called_once_with(True)
 
     def test_server_upgrade_requirement_is_preserved_without_standard_download(self):

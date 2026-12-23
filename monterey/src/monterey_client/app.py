@@ -205,11 +205,8 @@ class MontereyWindow(MainWindow):
         QMessageBox.about(self, '关于会参谋',
                           f'会参谋 {__version__} · Monterey r{REVISION}\n最低 macOS 12.3（arm64）')
 
-    def _save_server(self, url, auto_connect, auto_start, notifications_paused=False):
+    def _save_server(self, auto_connect, auto_start, notifications_paused=False):
         try:
-            value = config.normalize_server_url(url)
-            if self.controller.capturing and value != self.controller.server_url:
-                raise ValueError('请先断开连接，再更改服务器')
             startup.set_enabled(auto_start)
             config.save_auto_start(self.controller.store, auto_start)
             config.save_auto_connect(self.controller.store, auto_connect)
@@ -217,7 +214,7 @@ class MontereyWindow(MainWindow):
             self.dashboard_page.set_auto_connect(auto_connect)
             if auto_connect:
                 self.controller._auto_attempted_session_id = None
-            self.controller.do_save_server(value)
+            self.controller.do_save_server(self.controller.server_url)
         except (OSError, ValueError) as exc:
             self.settings_page.show_error(str(exc))
 

@@ -265,7 +265,7 @@ class WindowsMicSource(AudioSource):
     def _diagnose(self, state):
         mode = self._status['state']
         source = state.get('source')
-        detail = self._status['detail'] if mode in ('error', 'no_device', 'unknown') else ''
+        detail = self._status['detail']
         signature = (mode, source, state.get('known'), state.get('muted'),
                      state.get('in_meeting'), self._status['device'], detail)
         if signature != self._last_diagnostic:

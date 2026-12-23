@@ -69,7 +69,8 @@ r2 补充主 App 内的麦克风权限申请与状态检测。「请求授权」
 - 配置、设备凭据、日志和录音：`~/Library/Application Support/gui-monterey/`；不导入正式版的登录状态，首次需要重新登录。
 - 独立开机启动项：`~/Library/LaunchAgents/com.nioint.meetingadvisor.monterey.plist`；不改正式版启动项。
 - 使用兼容包手动覆盖更新；不获取或安装正式版更新。服务端强制升级要求继续生效，触发时需获取更新后的兼容包。
-- 可用 `MEETINGADVISOR_MONTEREY_DATA_DIR` 指定测试数据目录。打包程序的 `--smoke-report /路径/report.json` 模式只验证窗口与运行时加载，不访问登录接口、不注册自启、不请求录音权限；测试时应配合临时数据目录使用。
+- 可用 `MEETINGADVISOR_MONTEREY_DATA_DIR` 指定测试数据目录。
+- 兼容版复用 GUI 的服务器配置逻辑；测试服务器地址可在启动前设置 `GUI_SERVER_URL`（不落盘、优先于已保存地址和默认地址，非法值忽略并回退）。从兼容版包内直接启动时同理，例如 `GUI_SERVER_URL=http://127.0.0.1:8000 /Applications/MeetingAdvisorMonterey.app/Contents/MacOS/MeetingAdvisorMonterey`。打包程序的 `--smoke-report /路径/report.json` 模式只验证窗口与运行时加载，不访问登录接口、不注册自启、不请求录音权限；测试时应配合临时数据目录使用。
 
 ## 验收边界
 

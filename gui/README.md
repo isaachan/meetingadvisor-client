@@ -138,11 +138,42 @@ GUI 只在本地写诊断日志，不上报远端。默认目录：
 
 ## 开发
 
-测试时可设置环境变量 `GUI_SERVER_URL` 覆盖服务器地址（不落盘、重启后仍以环境变量为准；非法地址会被忽略并回退到已保存或默认地址）：
+### 测试服务器地址（`GUI_SERVER_URL`）
+
+设置页不提供服务器地址修改。开发或测试时可在启动前设置环境变量 `GUI_SERVER_URL` 覆盖连接地址：
+
+- 优先级：`GUI_SERVER_URL` > 配置中已保存的服务器地址 > 默认服务器。
+- 不落盘；只要环境变量存在就持续生效，去掉后回退到已保存或默认地址。
+- 只接受 `http://` 或 `https://` 开头的地址；非法值会记录警告并被忽略。
+- 标准 macOS、Windows 与 Monterey 兼容版共用该变量；连接测试服务器通常需要重新登录。
+
+macOS / Linux（源码运行）：
 
 ```sh
 GUI_SERVER_URL=http://127.0.0.1:8000 .venv/bin/python -m gui
 ```
+
+Windows PowerShell：
+
+```powershell
+$env:GUI_SERVER_URL = 'http://127.0.0.1:8000'
+.venv\Scripts\python -m gui
+```
+
+Windows CMD：
+
+```bat
+set GUI_SERVER_URL=http://127.0.0.1:8000
+.venv\Scripts\python -m gui
+```
+
+macOS 打包 App 可从终端带环境变量启动可执行文件：
+
+```sh
+GUI_SERVER_URL=http://127.0.0.1:8000 /Applications/MeetingAdvisor.app/Contents/MacOS/MeetingAdvisor
+```
+
+### 运行测试
 
 ```sh
 .venv/bin/python -m unittest discover -s tests   # 核心 headless + Qt offscreen 冒烟

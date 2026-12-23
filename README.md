@@ -22,6 +22,13 @@ python3 -m venv .venv
 .venv/bin/python -m gui
 ```
 
+开发或测试时可通过 `GUI_SERVER_URL` 环境变量覆盖服务器地址（不落盘，
+优先于已保存地址和默认地址；非法值会被忽略）：
+
+```sh
+GUI_SERVER_URL=http://127.0.0.1:8000 .venv/bin/python -m gui
+```
+
 测试与静态检查：
 
 ```sh

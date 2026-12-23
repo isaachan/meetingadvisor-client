@@ -781,6 +781,53 @@ class AppSmokeTests(unittest.TestCase):
         self.assertEqual(page.status_label.text(), '已上线')
         job.finish()
 
+    def test_capture_finish_after_session_ended_does_not_leave_stale_error(self):
+        self.login_with_stored_token()
+        self.controller.do_poll_sessions()
+        session = self.client.sessions_payload['sessions'][0]
+        job = self.controller.do_start_capture(session)
+        page = self.window.dashboard_page
+        self.client.sessions_payload = {
+            'user': self.client.sessions_payload['user'], 'sessions': []}
+        self.controller.do_poll_sessions()
+        self.assertIsNone(page.session)
+        job.finish(exit_code=3)
+        self.controller.poll_capture_stats()
+        self.assertEqual(page.error, '')
+        self.assertEqual(page.orb.color, '#b7c0ca')
+        self.assertEqual(page.status_label.text(), '等待飞书会话')
+        self.assertNotIn('连接失败', self.window.tray.tray.toolTip())
+
+    def test_capture_finish_error_stays_visible_while_session_exists(self):
+        self.login_with_stored_token()
+        self.controller.do_poll_sessions()
+        session = self.client.sessions_payload['sessions'][0]
+        job = self.controller.do_start_capture(session)
+        page = self.window.dashboard_page
+        job.finish(exit_code=3)
+        self.controller.poll_capture_stats()
+        self.assertEqual(page.error, '连接失败，请稍后重试')
+        self.assertEqual(page.orb.color, '#d8645e')
+        self.controller.do_poll_sessions()
+        self.assertEqual(page.error, '连接失败，请稍后重试')
+        self.assertEqual(page.orb.color, '#d8645e')
+
+    def test_multiple_session_error_clears_when_sessions_disappear(self):
+        self.login_with_stored_token()
+        user = self.client.sessions_payload['user']
+        session = self.client.sessions_payload['sessions'][0]
+        self.client.sessions_payload = {
+            'user': user,
+            'sessions': [session, dict(session, session_id='s-2')]}
+        self.controller.do_poll_sessions()
+        page = self.window.dashboard_page
+        self.assertEqual(page.error, '发现多个会话，请检查服务状态')
+        self.assertEqual(page.orb.color, '#d8645e')
+        self.client.sessions_payload = {'user': user, 'sessions': []}
+        self.controller.do_poll_sessions()
+        self.assertEqual(page.error, '')
+        self.assertEqual(page.orb.color, '#b7c0ca')
+
     def test_auto_connection_attempts_once(self):
         config_mod.save_auto_connect(self.store, True)
         self.login_with_stored_token()

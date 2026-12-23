@@ -1344,16 +1344,20 @@ class MainWindow(QMainWindow):
         notes = {0: '', 2: '会话已失效，请回飞书重新上线',
                  3: '连接失败，请稍后重试', 130: '连接已中断'}
         note = notes.get(code if isinstance(code, int) else -1, '连接已断开')
-        if isinstance(result, dict) and result.get('error'):
+        result_error = isinstance(result, dict) and bool(result.get('error'))
+        permission_blocked = isinstance(result, dict) and bool(result.get('permission_blocked'))
+        if result_error:
             note = result['error']
             if self.controller.permissions is not None:
                 if screen_permission_error(note):
                     self.controller._screen_permission_rejected = True
                 if not self.controller.check_permissions():
                     note = '缺少系统权限，请完成授权后重新打开客户端'
-        if isinstance(result, dict) and result.get('permission_blocked'):
+        if permission_blocked:
             note = '系统权限已关闭，请完成授权'
-        self.dashboard_page.set_error(note)
+        if note and self.dashboard_page.session is None and not (result_error or permission_blocked):
+            note = ''
+        self.dashboard_page.set_error(note, session_scoped=True)
         if self.controller.state == 'update_required':
             self._maybe_show_forced_dialog()
             return

@@ -234,6 +234,7 @@ class DashboardPage(QWidget):
         self.in_meeting = None
         self.offline = False
         self.error = ''
+        self._session_scoped_error = False
         self.mic_state = 'unknown'
         self.mic_uplink_hint = ''
         self.setStyleSheet(BASE_STYLE)
@@ -264,21 +265,27 @@ class DashboardPage(QWidget):
         current_id = self.session['session_id'] if self.session else None
         if current_id != previous_id:
             self.error = ''
+            self._session_scoped_error = False
             self.connected = False
             self.loopback_up = False
             self.in_meeting = None
+        elif self.session is None and self._session_scoped_error:
+            self.error = ''
+            self._session_scoped_error = False
         if self.session is not None and self.session.get('phase') != 'running':
             self.connected = False
         if len(sessions) > 1:
             self.error = '发现多个会话，请检查服务状态'
+            self._session_scoped_error = True
         self._render()
 
     def set_offline(self, offline):
         self.offline = offline
         self._render()
 
-    def set_error(self, message):
+    def set_error(self, message, *, session_scoped=False):
         self.error = message
+        self._session_scoped_error = bool(message) and session_scoped
         self._render()
 
     def start_run(self, session):
@@ -290,6 +297,7 @@ class DashboardPage(QWidget):
         self.mic_state = 'unknown'
         self.mic_uplink_hint = ''
         self.error = ''
+        self._session_scoped_error = False
         self._render()
 
     def stop_run(self):
@@ -330,6 +338,7 @@ class DashboardPage(QWidget):
         self.connected = self.loopback_up and self.in_meeting is not False
         if self.connected:
             self.error = ''
+            self._session_scoped_error = False
         self._render()
 
     def _toggle_connection(self):

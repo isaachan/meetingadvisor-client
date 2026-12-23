@@ -104,7 +104,6 @@ class TrayIcon(QObject):
     connect_requested = Signal()
     disconnect_requested = Signal()
     settings_requested = Signal()
-    check_updates_requested = Signal()
     update_requested = Signal()
     quit_requested = Signal()
 
@@ -129,10 +128,6 @@ class TrayIcon(QObject):
             lambda: self.settings_requested.emit())
         self.check_update_action = self.menu.addAction('检查更新')
         self.check_update_action.triggered.connect(
-            lambda: self.check_updates_requested.emit())
-        self.update_action = self.menu.addAction('有新版本')
-        self.update_action.setVisible(False)
-        self.update_action.triggered.connect(
             lambda: self.update_requested.emit())
         self.menu.addSeparator()
         self.quit_action = self.menu.addAction('退出')
@@ -189,14 +184,10 @@ class TrayIcon(QObject):
         self.disconnect_action.setVisible(capturing)
         self.disconnect_action.setEnabled(capturing)
 
-    def set_update(self, text=None, *, enabled=False, visible=True):
-        """Show the state-dependent update action; ``text=None`` hides it."""
-        if text is None:
-            self.update_action.setVisible(False)
-            return
-        self.update_action.setText(text)
-        self.update_action.setEnabled(enabled)
-        self.update_action.setVisible(visible)
+    def set_update(self, text, *, enabled=True):
+        """Update the single version/state-aware update menu entry."""
+        self.check_update_action.setText(text)
+        self.check_update_action.setEnabled(enabled)
 
     def show_hint(self):
         """One-shot balloon: the window moved to the tray. True when shown."""

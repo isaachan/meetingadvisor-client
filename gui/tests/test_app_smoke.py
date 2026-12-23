@@ -346,7 +346,8 @@ class AppSmokeTests(unittest.TestCase):
                 stub.state = 'failed'
                 self.window._manual_check = True
                 self.window._on_update_failed({'stage': stage, 'error': detail})
-                self.assertEqual(self.window.tray.update_action.text(), f'{label}，点击重试')
+                self.assertEqual(self.window.tray.check_update_action.text(),
+                                 f'{label}，点击重试')
                 self.assertIn(f'stage={stage}', '\n'.join(logs.output))
                 self.assertIn(detail, '\n'.join(logs.output))
                 dialog = info if stage == 'check' else warning
@@ -411,12 +412,14 @@ class AppSmokeTests(unittest.TestCase):
                                 self.window._on_update_available({
                                     'kind': 'recommended', 'version': '0.1.9'})
                                 recommend.assert_called_once()
-                                self.assertEqual(
-                                    self.window.tray.update_action.text(),
-                                    f'发现新版本 (v{GUI_VERSION} -> v0.1.9)')
                             self.assertEqual(connection_state(), before)
-                            self.assertEqual(
-                                action.text(), f'检查更新（v{GUI_VERSION}）')
+                            expected = {
+                                'idle': f'检查更新（v{GUI_VERSION}）',
+                                'failed': '检查更新失败，点击重试',
+                                'available':
+                                    f'发现新版本 (v{GUI_VERSION} -> v0.1.9)',
+                            }[outcome]
+                            self.assertEqual(action.text(), expected)
                             self.assertTrue(action.isEnabled())
                             self.assertEqual(info.call_count, int(manual and outcome != 'available'))
 

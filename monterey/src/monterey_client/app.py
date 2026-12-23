@@ -170,10 +170,9 @@ class MontereyWindow(MainWindow):
                                     '当前为独立兼容测试版，请通过 Monterey 安装包更新。')
 
     def _sync_tray_update(self):
-        self.tray.check_update_action.setText('兼容版更新说明')
-        self.tray.check_update_action.setEnabled(True)
         required = self.controller.state == 'update_required'
-        self.tray.set_update('需要兼容版更新' if required else None, enabled=required)
+        self.tray.set_update('需要兼容版更新' if required else '兼容版更新说明',
+                             enabled=True)
 
     def _on_update_action(self):
         if self.controller.state == 'update_required':

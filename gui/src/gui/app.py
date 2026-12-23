@@ -674,8 +674,6 @@ class MainWindow(QMainWindow):
         self.tray.connect_requested.connect(self._tray_connect)
         self.tray.disconnect_requested.connect(self.controller.do_stop_capture)
         self.tray.settings_requested.connect(self._tray_settings)
-        self.tray.check_updates_requested.connect(
-            lambda: self._check_updates(manual=True))
         self.tray.update_requested.connect(self._on_update_action)
         self.tray.quit_requested.connect(self._tray_quit)
         self.popup_manager = PopupManager(self)
@@ -905,12 +903,8 @@ class MainWindow(QMainWindow):
                                     f'已是最新版本（{__version__}）。')
 
     def _sync_tray_update(self):
-        self.tray.check_update_action.setText(
-            '正在检查更新…' if self._checking_updates
-            else f'检查更新（v{__version__}）')
-        self.tray.check_update_action.setEnabled(not self._checking_updates)
         if self._checking_updates:
-            self.tray.set_update(None)
+            self.tray.set_update('正在检查更新…', enabled=False)
             return
         state = self.updater.state
         if state == 'downloading':
@@ -930,7 +924,7 @@ class MainWindow(QMainWindow):
                          self._update_failure_stage or '', '更新失败')
             self.tray.set_update(f'{label}，点击重试', enabled=True)
         else:
-            self.tray.set_update(None)
+            self.tray.set_update(f'检查更新（v{__version__}）', enabled=True)
 
     def _on_update_action(self):
         LOG.info('update menu action state=%s failure_stage=%s',

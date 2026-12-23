@@ -118,9 +118,8 @@ class TrayTests(unittest.TestCase):
         self.addCleanup(icon._retry_timer.stop)
         texts = [action.text() for action in icon.menu.actions()
                  if not action.isSeparator()]
-        self.assertEqual(texts, ['连接', '断开', '设置', '检查更新',
-                                 '有新版本', '退出'])
-        for removed in ('打开会参谋', '关于', '暂停桌面弹出',
+        self.assertEqual(texts, ['连接', '断开', '设置', '检查更新', '退出'])
+        for removed in ('打开会参谋', '关于', '有新版本', '暂停桌面弹出',
                         '开启诊断模式', '我能听到对方', '导出诊断包…',
                         '最近通知'):
             self.assertNotIn(removed, texts)
@@ -135,29 +134,29 @@ class TrayTests(unittest.TestCase):
     def test_update_menu_is_state_driven(self):
         icon = tray.TrayIcon()
         self.addCleanup(icon.tray.hide)
-        self.assertFalse(icon.update_action.isVisible())
+        self.assertEqual(len([action for action in icon.menu.actions()
+                              if not action.isSeparator()]), 5)
 
-        icon.set_update('有新版本 0.1.6', enabled=True)
-        self.assertTrue(icon.update_action.isVisible())
-        self.assertTrue(icon.update_action.isEnabled())
-        self.assertEqual(icon.update_action.text(), '有新版本 0.1.6')
+        icon.set_update('发现新版本 (v0.1.17 -> v0.1.18)', enabled=True)
+        self.assertTrue(icon.check_update_action.isEnabled())
+        self.assertEqual(icon.check_update_action.text(),
+                         '发现新版本 (v0.1.17 -> v0.1.18)')
 
-        icon.set_update('重启以完成更新', enabled=True)
-        self.assertEqual(icon.update_action.text(), '重启以完成更新')
+        icon.set_update('正在下载更新…', enabled=False)
+        self.assertFalse(icon.check_update_action.isEnabled())
+        self.assertEqual(icon.check_update_action.text(), '正在下载更新…')
 
-        icon.set_update(None)
-        self.assertFalse(icon.update_action.isVisible())
+        icon.set_update('检查更新（v0.1.18）', enabled=True)
+        self.assertEqual(icon.check_update_action.text(), '检查更新（v0.1.18）')
+        self.assertTrue(icon.check_update_action.isEnabled())
 
     def test_update_signals(self):
         icon = tray.TrayIcon()
         self.addCleanup(icon.tray.hide)
         events = []
-        icon.check_updates_requested.connect(lambda: events.append('check'))
         icon.update_requested.connect(lambda: events.append('update'))
         icon.check_update_action.trigger()
-        icon.set_update('有新版本', enabled=True)
-        icon.update_action.trigger()
-        self.assertEqual(events, ['check', 'update'])
+        self.assertEqual(events, ['update'])
 
 
 if __name__ == '__main__':

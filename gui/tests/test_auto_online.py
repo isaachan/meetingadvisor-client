@@ -100,6 +100,16 @@ class AutomaticControllerTests(unittest.TestCase):
         self.controller.do_poll_sessions()
         self.assertIsNotNone(self.controller.job)
 
+    def test_settings_close_restores_auto_online(self):
+        self.controller.do_edit_server()
+        self.assertEqual(self.controller.state, 'settings')
+        self.controller.do_poll_sessions()
+        self.assertIsNone(self.controller.job)
+        self.controller.do_close_settings()
+        self.assertEqual(self.controller.state, 'listing')
+        self.controller.do_poll_sessions()
+        self.assertIsNotNone(self.controller.job)
+
     def test_local_absence_and_disabled_preference_prevent_automatic_capture(self):
         self.in_meeting = False
         self.controller.do_poll_sessions()

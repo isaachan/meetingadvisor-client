@@ -568,6 +568,22 @@ class AppSmokeTests(unittest.TestCase):
         self.assertEqual(self.controller.state, 'login')
         self.assertIsNone(config_mod.load_state(self.store)['device_token'])
 
+    def test_closing_settings_restores_previous_state(self):
+        self.login_with_stored_token()
+        self.window.tray.settings_action.trigger()
+        self.assertEqual(self.controller.state, 'settings')
+        self.window.settings_dialog.reject()
+        self.assertEqual(self.controller.state, 'listing')
+        self.assertIsInstance(self.window.stack.currentWidget(), DashboardPage)
+
+        self.controller.do_poll_sessions()
+        session = self.client.sessions_payload['sessions'][0]
+        self.controller.do_start_capture(session)
+        self.assertEqual(self.controller.state, 'capturing')
+        self.controller.do_edit_server()
+        self.window.settings_dialog.reject()
+        self.assertEqual(self.controller.state, 'capturing')
+
     def test_invalid_server_keeps_settings(self):
         self.controller.do_boot()
         self.controller.do_edit_server()

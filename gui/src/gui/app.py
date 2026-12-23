@@ -108,6 +108,7 @@ class Controller(QObject):
         self.quitting = False
         self.update_info = None
         self._auto_attempted_session_id = None
+        self._settings_return_state = 'listing'
         self._worker_lock = threading.Lock()
 
     @property
@@ -159,7 +160,15 @@ class Controller(QObject):
 
     def do_edit_server(self):
         """Open settings; an active connection keeps running in the background."""
+        if self.state != 'settings':
+            self._settings_return_state = self.state
         self._enter('settings')
+
+    def do_close_settings(self):
+        """Restore the page that was active before settings opened."""
+        if self.state != 'settings':
+            return
+        self._enter(self._settings_return_state or 'listing')
 
     def do_save_server(self, url):
         """保存服务器地址：换址清除设备凭据并重新登录；同址直接回列表。"""
@@ -631,6 +640,8 @@ class MainWindow(QMainWindow):
         self.stack = QStackedWidget()
         self.setCentralWidget(self.stack)
         self.settings_dialog = SettingsDialog(self)
+        self.settings_dialog.finished.connect(
+            lambda _code: self.controller.do_close_settings())
         self.settings_page = self.settings_dialog.page
         self.login_page = LoginPage()
         self.dashboard_page = DashboardPage()

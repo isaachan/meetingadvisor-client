@@ -113,7 +113,7 @@ class AppSmokeTests(unittest.TestCase):
             register.assert_called_with(True)
             self.assertTrue(config_mod.auto_start_enabled(self.store))
 
-    def test_notification_pause_tray_history_and_popup_wiring(self):
+    def test_notification_pause_popup_wiring(self):
         self.login_with_stored_token()
         self.controller.do_poll_sessions()
         self.window._open_settings()
@@ -134,14 +134,12 @@ class AppSmokeTests(unittest.TestCase):
         self.controller.do_poll_notifications()
         self.assertIsNone(self.window.popup_manager.reply_card)
         self.assertEqual(self.controller.notifications_history()[0]['id'], 'n1')
-        labels = [action.text()
-                  for action in self.window.tray.notifications_menu.actions()]
-        self.assertTrue(any('暂停时仍入历史' in label for label in labels))
+        menu_texts = [action.text()
+                      for action in self.window.tray.menu.actions()]
+        self.assertNotIn('最近通知', menu_texts)
 
         self.window.tray.pause_action.trigger()
         self.assertFalse(config_mod.notification_paused(self.store))
-        self.window.tray.clear_notifications_action.trigger()
-        self.assertEqual(self.controller.notifications_history(), [])
         self.assertEqual(config_mod.notification_cursor(self.store), 'c1')
 
         reply = dict(paused_event, id='n2', text='新回复', cursor='n2')

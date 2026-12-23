@@ -687,21 +687,16 @@ class MainWindow(QMainWindow):
         self.tray.export_requested.connect(self._export_diagnostics)
         self.tray.notification_pause_requested.connect(
             self._toggle_notifications_paused)
-        self.tray.notification_open_requested.connect(self._show_from_tray)
-        self.tray.clear_notifications_requested.connect(
-            self._clear_notification_history)
         self.tray.quit_requested.connect(self._tray_quit)
         self.popup_manager = PopupManager(self)
         self.popup_manager.activated.connect(self._show_from_tray)
         self.dashboard_page.visual_state_changed.connect(self._on_visual_state)
         controller.notification_popup.connect(
             self.popup_manager.show_notification)
-        controller.notifications_changed.connect(self._on_notifications_changed)
         controller.notification_pause_changed.connect(
             self._on_notification_pause_changed)
-        self.tray.set_notifications(
-            controller.notifications_history(),
-            paused=config_mod.notification_paused(controller.store))
+        self.tray.set_notifications_paused(
+            config_mod.notification_paused(controller.store))
         if self._app is not None:
             self._app.setQuitOnLastWindowClosed(False)
             self._app.installEventFilter(self)
@@ -839,21 +834,12 @@ class MainWindow(QMainWindow):
     def _on_visual_state(self, state):
         self.tray.set_state(**state)
 
-    def _on_notifications_changed(self, entries):
-        self.tray.set_notifications(
-            entries,
-            paused=config_mod.notification_paused(self.controller.store))
-
     def _on_notification_pause_changed(self, paused):
         self.settings_page.pause_notifications_checkbox.setChecked(paused)
-        self.tray.set_notifications(
-            self.controller.notifications_history(), paused=paused)
+        self.tray.set_notifications_paused(paused)
 
     def _toggle_notifications_paused(self, checked):
         self.controller.do_set_notifications_paused(checked)
-
-    def _clear_notification_history(self):
-        self.controller.do_clear_notification_history()
 
     def _show_from_tray(self):
         if self.controller.quitting:

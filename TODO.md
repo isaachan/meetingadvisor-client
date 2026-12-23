@@ -1,5 +1,7 @@
 # 待办
 
+- [x] **T81 · 隐藏托盘「最近通知」入口**：产品未要求通知历史面板；移除托盘菜单「最近通知」子菜单及清空/打开入口与相关信号，保留「暂停桌面弹出」开关、本地去重/游标与弹窗逻辑；更新测试与 README。
+
 - [x] **T80 · 本地构建 macOS 包始终重新签名**（2026-12-23）：本地 `build.sh` 修改 `Info.plist` 后未重新签名，产物 ad-hoc 签名失效导致 TCC 无法申请/记录权限；改版后每次构建都重新签名，有稳定自签身份时本地构建默认使用，无身份时做合法 ad-hoc 签名并始终 `codesign --verify`。
 
 - [x] **T79 · 修复 macOS 收到桌面通知即 crash**（2026-12-23）：0.1.16 通知弹窗在 macOS 26 上调用 `setCollectionBehavior:` 时把 `CanJoinAllSpaces` OR 到 Qt 已有 `MoveToActiveSpace` 上，AppKit 抛 `NSInternalInconsistencyException` 经 ctypes 无法捕获导致 SIGABRT；组合前清除冲突位并补单测。

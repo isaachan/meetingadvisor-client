@@ -138,39 +138,23 @@ class TrayTests(unittest.TestCase):
         icon.export_action.trigger()
         self.assertEqual(events, [('toggle', False), ('heard',), ('export',)])
 
-    def test_notifications_submenu_pause_and_clear_signals(self):
+    def test_notifications_pause_switch_and_no_history_menu(self):
         icon = tray.TrayIcon()
         self.addCleanup(icon.tray.hide)
         self.addCleanup(icon._retry_timer.stop)
-        entries = [
-            {'title': '周会', 'text': '建议先确认预算口径',
-             'created_at': 1_763_000_000.0},
-            {'title': None, 'meeting_no': '123456', 'text': '已开始服务',
-             'created_at': 0},
-        ]
-        icon.set_notifications(entries, paused=True)
+        icon.set_notifications_paused(True)
         self.assertTrue(icon.pause_action.isChecked())
-        self.assertTrue(icon.clear_notifications_action.isEnabled())
-        actions = icon.notifications_menu.actions()
-        labels = [action.text() for action in actions]
-        self.assertTrue(any('周会' in label for label in labels))
-        self.assertTrue(any('123456' in label for label in labels))
-        self.assertEqual(labels[-1], '清空最近通知')
+        menu_texts = [action.text() for action in icon.menu.actions()]
+        self.assertNotIn('最近通知', menu_texts)
 
         events = []
-        icon.notification_open_requested.connect(lambda: events.append('open'))
-        icon.clear_notifications_requested.connect(lambda: events.append('clear'))
         icon.notification_pause_requested.connect(
             lambda checked: events.append(('pause', checked)))
-        actions[0].trigger()
-        icon.clear_notifications_action.trigger()
         icon.pause_action.trigger()
-        self.assertEqual(events, ['open', 'clear', ('pause', False)])
+        self.assertEqual(events, [('pause', False)])
 
-        icon.set_notifications([], paused=False)
+        icon.set_notifications_paused(False)
         self.assertFalse(icon.pause_action.isChecked())
-        self.assertFalse(icon.clear_notifications_action.isEnabled())
-        self.assertEqual(icon.notifications_menu.actions()[0].text(), '暂无通知')
 
     def test_quit_stays_last_after_diagnostics_actions(self):
         icon = tray.TrayIcon()

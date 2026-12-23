@@ -1,5 +1,7 @@
 # 待办
 
+- [x] **T80 · 本地构建 macOS 包始终重新签名**（2026-12-23）：本地 `build.sh` 修改 `Info.plist` 后未重新签名，产物 ad-hoc 签名失效导致 TCC 无法申请/记录权限；改版后每次构建都重新签名，有稳定自签身份时本地构建默认使用，无身份时做合法 ad-hoc 签名并始终 `codesign --verify`。
+
 - [x] **T79 · 修复 macOS 收到桌面通知即 crash**（2026-12-23）：0.1.16 通知弹窗在 macOS 26 上调用 `setCollectionBehavior:` 时把 `CanJoinAllSpaces` OR 到 Qt 已有 `MoveToActiveSpace` 上，AppKit 抛 `NSInternalInconsistencyException` 经 ctypes 无法捕获导致 SIGABRT；组合前清除冲突位并补单测。
 
 - [x] **T78.1 · 桌面通知客户端接入（API/配置/状态与游标）**：见[计划](docs/plans/desktop-notify/CLIENT.md)。对齐契约 v2.26 §8.7，新增 `/gui/notifications` 客户端与本地通知历史/游标/去重/暂停开关状态，处理 401/400/404/426/网络错误与满页续拉；30 项相关单测、ruff/pyright 通过。

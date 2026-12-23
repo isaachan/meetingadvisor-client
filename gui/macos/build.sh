@@ -122,30 +122,31 @@ if [ -n "$identity" ] && ! printf '%s\n' "$identities" | grep -Fxq "$identity"; 
     echo "warning: MACOS_SIGNING_IDENTITY not found in keychain" >&2
     identity=""
 fi
-if [ -z "$identity" ] && [ "$require_signing" -eq 1 ]; then
+if [ -z "$identity" ]; then
     identity=$(printf '%s\n' "$identities" |
         grep -E '^(Developer ID Application:|MeetingAdvisor Self-Signed$)' |
         head -n1 || true)
-    if [ -n "$identity" ]; then
+    if [ -n "$identity" ] && [ "$require_signing" -eq 1 ]; then
         echo "warning: falling back to identity: $identity" >&2
     fi
 fi
 if [ -n "$identity" ]; then
     echo "Signing with identity: $identity"
     codesign --force --deep --sign "$identity" "$app"
-    codesign --verify --deep --strict "$app"
-    if [ "$require_signing" -eq 1 ] &&
-        ! codesign -dvv "$app" 2>&1 | grep -q '^Authority='; then
-        echo "error: signature has no Authority; refusing ad-hoc build" >&2
-        exit 1
-    fi
 elif [ "$require_signing" -eq 1 ]; then
     echo "error: no usable code signing identity; available identities:" >&2
     security find-identity -p codesigning >&2 || true
     exit 1
 else
-    echo "WARNING: no signing identity; ad-hoc signature." >&2
-    echo "WARNING: TCC permissions will not survive upgrades." >&2
+    echo "WARNING: no signing identity; re-signing ad-hoc." >&2
+    echo "WARNING: TCC permissions will not survive rebuilds." >&2
+    codesign --force --deep --sign - "$app"
+fi
+codesign --verify --deep --strict "$app"
+if [ "$require_signing" -eq 1 ] &&
+    ! codesign -dvv "$app" 2>&1 | grep -q '^Authority='; then
+    echo "error: signature has no Authority; refusing ad-hoc build" >&2
+    exit 1
 fi
 "$venv/bin/python" "$gui/macos/smoke_bundle.py" "$app" \
     --report "$gui/dist/macos/host-smoke-report.json"

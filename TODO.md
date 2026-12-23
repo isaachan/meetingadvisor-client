@@ -1,5 +1,7 @@
 # 待办
 
+- [x] **T79 · 修复 macOS 收到桌面通知即 crash**（2026-12-23）：0.1.16 通知弹窗在 macOS 26 上调用 `setCollectionBehavior:` 时把 `CanJoinAllSpaces` OR 到 Qt 已有 `MoveToActiveSpace` 上，AppKit 抛 `NSInternalInconsistencyException` 经 ctypes 无法捕获导致 SIGABRT；组合前清除冲突位并补单测。
+
 - [x] **T78.1 · 桌面通知客户端接入（API/配置/状态与游标）**：见[计划](docs/plans/desktop-notify/CLIENT.md)。对齐契约 v2.26 §8.7，新增 `/gui/notifications` 客户端与本地通知历史/游标/去重/暂停开关状态，处理 401/400/404/426/网络错误与满页续拉；30 项相关单测、ruff/pyright 通过。
 - [x] **T78.2 · 桌面通知弹窗、托盘历史与设置开关**：见[计划](docs/plans/desktop-notify/CLIENT.md)。新增 reply 贴边卡片与状态 toast（macOS 原生属性按平台隔离、非激活/跨全屏）、托盘「最近通知」与「暂停桌面弹出」、设置页开关及轮询接入；GUI 102 项单测、Monterey 41 项单测及两模块 ruff/pyright 通过。
 - [x] **T78.3 · 桌面通知文档与回归验证**：见[计划](docs/plans/desktop-notify/CLIENT.md)。更新 README/CONTRACT 目标版本与平台/验收说明，GUI 280 项、Monterey 41 项单测及两模块 ruff/pyright 通过；macOS 全屏真机交互待验收。

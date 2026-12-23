@@ -17,9 +17,21 @@ EXTRACTED_BUNDLE = 'MeetingAdvisor.app'
 # NSWindowStyleMaskNonactivatingPanel and NSWindowCollectionBehavior bits.
 NONACTIVATING_PANEL = 1 << 7
 CAN_JOIN_ALL_SPACES = 1 << 0
+MOVE_TO_ACTIVE_SPACE = 1 << 1
 STATIONARY = 1 << 4
 FULL_SCREEN_AUXILIARY = 1 << 8
 STATUS_WINDOW_LEVEL = 25
+
+
+def popup_collection_behavior(behavior: int) -> int:
+    """Compose popup collection behavior, dropping invalid combinations.
+
+    AppKit raises NSInternalInconsistencyException (uncatchable via ctypes)
+    when CanJoinAllSpaces and MoveToActiveSpace are both set; Qt already
+    puts MoveToActiveSpace on tool windows, so it must be cleared first.
+    """
+    return ((behavior & ~MOVE_TO_ACTIVE_SPACE) | CAN_JOIN_ALL_SPACES |
+            STATIONARY | FULL_SCREEN_AUXILIARY)
 
 
 class _ObjC:
@@ -112,8 +124,7 @@ def configure_notification_window(widget, *, reapply: bool = False) -> bool:
         if objc.responds(window, 'collectionBehavior') and \
                 objc.responds(window, 'setCollectionBehavior:'):
             behavior = objc.ulong(window, 'collectionBehavior')
-            wanted = behavior | CAN_JOIN_ALL_SPACES | STATIONARY | \
-                FULL_SCREEN_AUXILIARY
+            wanted = popup_collection_behavior(behavior)
             if wanted != behavior:
                 objc.void_ulong(window, 'setCollectionBehavior:', wanted)
         if objc.responds(window, 'level') and \

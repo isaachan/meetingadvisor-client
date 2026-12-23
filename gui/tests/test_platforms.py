@@ -57,6 +57,16 @@ class PlatformPolicyTests(unittest.TestCase):
             self.assertEqual(platforms.update_root(),
                              Path.home() / '.local/state/gui/updates')
 
+    def test_macos_popup_collection_behavior_drops_move_to_active_space(self):
+        from gui.platforms import macos
+
+        behavior = macos.MOVE_TO_ACTIVE_SPACE | macos.FULL_SCREEN_AUXILIARY
+        wanted = macos.popup_collection_behavior(behavior)
+        self.assertEqual(wanted, macos.CAN_JOIN_ALL_SPACES |
+                         macos.STATIONARY | macos.FULL_SCREEN_AUXILIARY)
+        self.assertFalse(wanted & macos.MOVE_TO_ACTIVE_SPACE)
+        self.assertEqual(macos.popup_collection_behavior(wanted), wanted)
+
     def test_installer_dispatch(self):
         from gui.platforms.generic import GenericInstaller
         from gui.platforms.macos import MacInstaller

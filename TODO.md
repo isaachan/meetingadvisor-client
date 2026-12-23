@@ -1,5 +1,6 @@
 # 待办
 
+- [x] **T94 · 修复 self-hosted macOS 上 quality 的 Python 安装**（2026-12-23）：`actions/setup-python@v5` 在 macOS 硬编码工具目录 `/Users/runner/hostedtoolcache`，self-hosted runner 无权限；`quality.yml` 托管 runner 保留 setup-python，self-hosted 改为用本机预装 `python3.11`/`python3.14` 在 `$RUNNER_TEMP` 建 venv 并写入 `GITHUB_PATH`；`gui-release.yml` 的 `build-macos` 移除 setup-python，改为校验预装 `python3.11`。
 - [x] **T93 · 修复托盘更新菜单项重复显示**（2026-12-23）：托盘只保留一个更新入口，按版本/状态在「检查更新（vX.Y.Z）」「发现新版本 (v当前 -> v目标)」「正在下载更新…」等文案间互斥切换，不再同时显示「检查更新」与更新动作；GUI 290 项、Monterey 41 项单测及两模块 ruff/pyright 通过。
 - [x] **T92 · 移除设置页关于按钮并在托盘检查更新显示版本**（2026-12-23）：设置窗口去掉「关于」分区、按钮与对应信号/弹窗，版本信息移到托盘菜单「检查更新（vX.Y.Z）」；发现可更新版本时显示「发现新版本 (v当前 -> v目标)」；GUI 290 项、Monterey 41 项单测及两模块 ruff/pyright 通过。
 - [x] **T91 · 文档补充 GUI_SERVER_URL 设置方式**（2026-12-23）：在根 README、GUI README、Monterey README 与 Windows README 记录开发/测试时用 `GUI_SERVER_URL` 覆盖服务器地址的写法、优先级与平台示例。

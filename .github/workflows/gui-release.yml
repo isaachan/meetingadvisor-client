@@ -88,9 +88,12 @@ jobs:
     runs-on: [self-hosted, macos-arm64]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
+      - name: Verify preinstalled Python 3.11
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v python3.11
+          python3.11 --version
       - name: Import macOS signing certificate
         shell: bash
         env:

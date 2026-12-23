@@ -41,11 +41,24 @@ jobs:
         working-directory: ${{ matrix.module }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - if: runner.environment == 'github-hosted'
+        uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
           cache-dependency-path: ${{ matrix.module }}/pyproject.toml
+      - if: runner.environment == 'self-hosted'
+        name: Create virtual environment from preinstalled Python
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${{ matrix.python-version }}"
+          interpreter="python${version}"
+          command -v "$interpreter"
+          "$interpreter" --version
+          venv="$RUNNER_TEMP/venv-${version}"
+          "$interpreter" -m venv --clear "$venv"
+          echo "$venv/bin" >> "$GITHUB_PATH"
       - run: python -m pip install -e '.[dev]'
       - if: matrix.module == 'gui'
         run: python -m pip install -e ../recorder

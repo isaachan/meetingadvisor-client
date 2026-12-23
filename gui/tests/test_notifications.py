@@ -5,6 +5,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
@@ -59,6 +60,23 @@ class NotificationStoreTests(unittest.TestCase):
         self.assertFalse(restarted.is_seen('n1'))
         empty = notifications_mod.NotificationStore(self.path)
         self.assertFalse(empty.is_seen('n1'))
+
+    def test_persist_works_when_fchmod_is_unavailable(self):
+        store = notifications_mod.NotificationStore(self.path)
+        store.add(self.event('n1'))
+        with patch.object(notifications_mod.os, 'fchmod', None, create=True):
+            store.persist()
+        self.assertEqual(json.loads(self.path.read_text()), {'seen': ['n1']})
+        self.assertEqual(list(self.path.parent.glob(f'.{self.path.name}.*')), [])
+
+    def test_persist_failure_cleans_temporary_file(self):
+        store = notifications_mod.NotificationStore(self.path)
+        store.add(self.event('n1'))
+        with patch.object(notifications_mod.os, 'replace',
+                          side_effect=OSError('busy')):
+            store.persist()
+        self.assertFalse(self.path.exists())
+        self.assertEqual(list(self.path.parent.glob(f'.{self.path.name}.*')), [])
 
     def test_legacy_history_is_dropped_from_disk(self):
         self.path.write_text(json.dumps({

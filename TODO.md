@@ -1,5 +1,6 @@
 # 待办
 
+- [x] **T87 · 修复 Windows 通知状态持久化报错**（2026-12-23）：`NotificationStore.persist()` 在 Windows 上调用不存在的 `os.fchmod`，异常时泄漏 fd 导致临时文件 unlink 报 `PermissionError`，每 10s 产生一次 traceback；改为 fdopen 托管关闭、按平台可用性设置私有权限，并补充无 `fchmod` 与写入失败清理临时文件的回归；GUI 286 项单测、ruff/pyright 通过。
 - [x] **T86 · 设置窗口关闭后恢复控制器状态**（2026-12-23）：`do_edit_server()` 进入 `settings` 后关闭设置窗口不恢复，导致 `do_poll_sessions()` 的自动上线条件长期不满足、自动会话被静默忽略；现记录打开前状态，设置对话框 `finished` 时恢复，新增自动上线恢复与界面停留回归；GUI 284 项单测、ruff/pyright 通过。
 - [x] **T85 · 静音重启后恢复真实音频时重置计数**：SCK loopback 在 silent restart 后收到任意非零 PCM 时清零 `_silent_restarts` 与 cap 标记，避免自然静音耗尽额度后后续 SCK 卡死无法再自愈；并发保护计数读写，新增 cap 后音频恢复仍可再次重启的回归。
 - [x] **T84 · SCK 目标匹配排除系统 XPC 服务**：`ThemeWidgetControlViewService (飞书会议)/(飞书)` 因显示名含「飞书」被误收进 `SCContentFilter`；匹配时排除 `com.apple.*` 系统进程，新增 Swift helper `--check-match` 回归，确保飞书会议/飞书进程仍被选中。

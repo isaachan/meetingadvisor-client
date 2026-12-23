@@ -128,8 +128,13 @@ class NotificationStore:
                                         dir=self.path.parent)
             temporary = Path(name)
             try:
-                os.fchmod(fd, 0o600)
                 with os.fdopen(fd, 'w', encoding='utf-8') as handle:
+                    fchmod = getattr(os, 'fchmod', None)
+                    if fchmod is not None:
+                        try:
+                            fchmod(handle.fileno(), 0o600)
+                        except OSError:
+                            pass
                     json.dump({'seen': self._seen},
                               handle, ensure_ascii=False, indent=2)
                     handle.write('\n')

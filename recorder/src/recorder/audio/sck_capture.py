@@ -135,6 +135,7 @@ class SwiftLoopbackSource(AudioSource):
         self._stop_reason: str | None = None
         self._paused = False
         self._last_sound_at: float | None = None
+        self._silent_lock = threading.Lock()
         self._silent_restarts = 0
         self._watchdog_stop = threading.Event()
         self._spawn_count = 0
@@ -238,6 +239,10 @@ class SwiftLoopbackSource(AudioSource):
                 break
             if chunk.count(0) != len(chunk):
                 self._last_sound_at = self._clock()  # any nonzero byte = signal
+                with self._silent_lock:
+                    if self._silent_restarts:
+                        self._silent_restarts = 0
+                        self._cap_notified = False
             if self._diag_enabled:
                 peak = _peak_level(chunk)
                 with self._diag_lock:
@@ -263,26 +268,33 @@ class SwiftLoopbackSource(AudioSource):
             silent_for = self._clock() - (self._last_sound_at or self._clock())
             if silent_for < self.silent_restart_s:
                 continue
-            if self._silent_restarts >= self.max_silent_restarts:
-                if not self._cap_notified:
+            with self._silent_lock:
+                if self._silent_restarts >= self.max_silent_restarts:
+                    if self._cap_notified:
+                        continue
                     self._cap_notified = True
-                    diag.emit('source', 'silent_restart_capped',
-                              source=self.source_id,
-                              attempts=self._silent_restarts,
-                              max_attempts=self.max_silent_restarts,
-                              silent_s=round(silent_for, 1),
-                              target_apps=self._last_target_apps)
+                    capped_attempt = self._silent_restarts
+                else:
+                    self._silent_restarts += 1
+                    capped_attempt = None
+                    attempt = self._silent_restarts
+            if capped_attempt is not None:
+                diag.emit('source', 'silent_restart_capped',
+                          source=self.source_id,
+                          attempts=capped_attempt,
+                          max_attempts=self.max_silent_restarts,
+                          silent_s=round(silent_for, 1),
+                          target_apps=self._last_target_apps)
                 continue  # capped: stop churning, keep delivering (silence)
-            self._silent_restarts += 1
             sink = self._sink
             diag.emit('source', 'silent_restart', source=self.source_id,
-                      attempt=self._silent_restarts,
+                      attempt=attempt,
                       max_attempts=self.max_silent_restarts,
                       silent_s=round(silent_for, 1),
                       target_apps=self._last_target_apps,
                       all_apps_count=self._all_apps_count)
             sink(SourceEvent(self.source_id, 'silent_restart', self._clock(),
-                             {'attempt': self._silent_restarts,
+                             {'attempt': attempt,
                               'silent_s': round(silent_for, 1)}))
             sink(SourceEvent(self.source_id, 'gap_begin', self._clock()))
             self._kill()
@@ -292,7 +304,7 @@ class SwiftLoopbackSource(AudioSource):
             except (SourceStartError, OSError) as exc:
                 diag.emit('source', 'silent_restart_failed',
                           source=self.source_id,
-                          attempt=self._silent_restarts, error=str(exc))
+                          attempt=attempt, error=str(exc))
                 sink(SourceEvent(self.source_id, 'device_error', self._clock(),
                                  {'message': f'silent restart: {exc}'}))
                 return
@@ -463,6 +475,8 @@ class SwiftLoopbackSource(AudioSource):
     def stats(self) -> dict:
         now = self._clock()
         proc = self._proc
+        with self._silent_lock:
+            silent_restarts = self._silent_restarts
         with self._diag_lock:
             target = self._last_target_apps
             pcm = {
@@ -481,9 +495,9 @@ class SwiftLoopbackSource(AudioSource):
             'spawn': spawn,
             'live': self._live.is_set(),
             'paused': self._paused,
-            'silent_restarts': self._silent_restarts,
+            'silent_restarts': silent_restarts,
             'max_silent_restarts': self.max_silent_restarts,
-            'restart_cap_reached': self._silent_restarts >= self.max_silent_restarts,
+            'restart_cap_reached': silent_restarts >= self.max_silent_restarts,
             'target_apps': target,
             'all_apps_count': all_apps_count,
             'all_apps_age_s': (round(max(0.0, now - updated_at), 3)

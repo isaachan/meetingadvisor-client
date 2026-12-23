@@ -96,6 +96,7 @@ class SilentRestartTests(unittest.TestCase):
                             'watchdog never restarted the silent stream')
             self.assertTrue(self._wait(lambda: self._nonzero_frames()),
                             'no non-zero audio after restart')
+            self.assertTrue(self._wait(lambda: source.stats()['silent_restarts'] == 0))
             self.assertEqual(self.counter.read_text(), '2')
             with self.lock:
                 kinds = self.events
@@ -124,6 +125,54 @@ class SilentRestartTests(unittest.TestCase):
             self.assertTrue(self._wait(lambda: self._events_of('silent_restart') == 2))
             time.sleep(1.2)  # well past another restart window
             self.assertEqual(self._events_of('silent_restart'), 2)
+        finally:
+            source.stop()
+
+    def test_real_audio_after_cap_resets_counter_and_allows_future_restart(self):
+        helper_code = r'''#!/usr/bin/env python3
+import json, os, struct, sys, time
+
+counter = os.environ['FAKE_HELPER_COUNTER_FILE']
+with open(counter) as fh:
+    run = int(fh.read().strip() or 0) + 1
+with open(counter, 'w') as fh:
+    fh.write(str(run))
+
+def emit(event, **fields):
+    print(json.dumps({'event': event, **fields}), file=sys.stderr, flush=True)
+
+emit('target', apps=[['com.electron.lark', 'Feishu', 1]])
+emit('started', mode='audio-only')
+emit('format', rate=16000, channels=1)
+zero = struct.pack('<f', 0.0) * 1600
+signal = struct.pack('<f', 0.25) + struct.pack('<f', 0.0) * 1599
+try:
+    if run == 3:
+        for _ in range(20):
+            sys.stdout.buffer.write(zero)
+            sys.stdout.buffer.flush()
+            time.sleep(0.05)
+        for _ in range(16):
+            sys.stdout.buffer.write(signal)
+            sys.stdout.buffer.flush()
+            time.sleep(0.05)
+    while True:
+        sys.stdout.buffer.write(zero)
+        sys.stdout.buffer.flush()
+        time.sleep(0.05)
+except BrokenPipeError:
+    pass
+'''
+        helper = Path(self.tmp.name) / 'fake_helper_recover'
+        helper.write_text(helper_code)
+        helper.chmod(0o755)
+        source = SwiftLoopbackSource('loopback', binary=helper,
+                                     silent_restart_s=0.4, max_silent_restarts=2)
+        try:
+            source.start(self._sink)
+            self.assertTrue(self._wait(lambda: self.counter.read_text() == '3'))
+            self.assertTrue(self._wait(lambda: self.counter.read_text() == '4', timeout=6.0))
+            self.assertGreaterEqual(self._events_of('silent_restart'), 3)
         finally:
             source.stop()
 

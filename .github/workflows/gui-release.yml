@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, macos-arm64]
     outputs:
       version: ${{ steps.version.outputs.version }}
       changed: ${{ steps.version.outputs.changed }}
@@ -55,39 +55,43 @@ jobs:
     uses: ./.github/workflows/quality.yml
     with:
       skip-monterey: true
+      runner: macos-arm64
 
-  build:
+  build-windows:
     needs: [check, quality]
     if: needs.check.outputs.changed == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - if: runner.os == 'Windows'
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
           architecture: x64
-      - if: runner.os == 'macOS'
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
       - name: Build Windows app
-        if: runner.os == 'Windows'
         shell: powershell
         run: ./gui/windows/build.ps1 -Stamp "${{ needs.check.outputs.version }}"
       - name: Rename Windows artifact
-        if: runner.os == 'Windows'
         shell: powershell
         run: |
           $dir = "gui/dist/windows/MeetingAdvisor"
           Move-Item "$dir/MeetingAdvisor-${{ needs.check.outputs.version }}.exe" `
             "$dir/MeetingAdvisor-windows-x64-v${{ needs.check.outputs.version }}.exe"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MeetingAdvisor-Windows
+          path: gui/dist/windows/MeetingAdvisor/*.exe
+          if-no-files-found: error
+
+  build-macos:
+    needs: [check, quality]
+    if: needs.check.outputs.changed == 'true'
+    runs-on: [self-hosted, macos-arm64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
       - name: Import macOS signing certificate
-        if: runner.os == 'macOS'
         shell: bash
         env:
           MACOS_SIGNING_P12_BASE64: ${{ secrets.MACOS_SIGNING_P12_BASE64 }}
@@ -109,7 +113,6 @@ jobs:
             $(security list-keychains -d user | tr -d '"')
           echo "MACOS_SIGNING_IDENTITY=$MACOS_SIGNING_IDENTITY" >>"$GITHUB_ENV"
       - name: Inspect macOS signing identity
-        if: runner.os == 'macOS'
         shell: bash
         run: |
           keychain="$RUNNER_TEMP/signing.keychain-db"
@@ -125,38 +128,33 @@ jobs:
             openssl pkcs7 -print_certs -text -noout |
             grep -E "Subject:|Issuer:|Not Before|Not After|Code Signing|Developer ID|Extended Key Usage" -A1 || true
       - name: Build macOS app
-        if: runner.os == 'macOS'
         run: ./gui/macos/build.sh --require-signing
       - name: Rename macOS artifact
-        if: runner.os == 'macOS'
         run: |
           mv "gui/dist/macos/MeetingAdvisor-macos-arm64.zip" \
             "gui/dist/macos/MeetingAdvisor-macos-arm64-v${{ needs.check.outputs.version }}.zip"
       - name: Build signed Monterey app
-        if: runner.os == 'macOS'
         run: ./monterey/build.sh --release
       - name: Check all modules in the locked Monterey runtime
-        if: runner.os == 'macOS'
         run: ./monterey/check.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: MeetingAdvisor-${{ runner.os }}
+          name: MeetingAdvisor-macOS
           path: |
-            gui/dist/windows/MeetingAdvisor/*.exe
             gui/dist/macos/*.zip
             monterey/dist/MeetingAdvisorMonterey-macos-arm64-v${{ needs.check.outputs.version }}.zip
           if-no-files-found: error
       - name: Clean up macOS signing certificate
-        if: always() && runner.os == 'macOS'
+        if: always()
         shell: bash
         run: |
           security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
           rm -f "$RUNNER_TEMP/signing.p12"
 
   release:
-    needs: [check, build]
+    needs: [check, build-windows, build-macos]
     if: needs.check.outputs.changed == 'true'
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, macos-arm64]
     permissions:
       contents: write
     steps:
@@ -177,7 +175,12 @@ jobs:
         run: |
           notes="release-notes/gui-v$VERSION.md"
           test -f "$notes" || { echo "::error::missing $notes"; exit 1; }
-          mapfile -t assets < <(find dist -type f \( -name '*.exe' -o -name '*.zip' \))
+          assets=()
+          while IFS= read -r asset; do
+            assets+=("$asset")
+          done <<EOF
+          $(find dist -type f \( -name '*.exe' -o -name '*.zip' \) | sort)
+          EOF
           printf 'Uploading:\n'
           printf '  %s\n' "${assets[@]}" dist/latest.json
           gh release create "gui-v$VERSION" \

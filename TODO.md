@@ -1,5 +1,6 @@
 # 待办
 
+- [x] **T89 · 发版 macOS 作业迁移到本机 self-hosted runner**（2026-12-23）：`GUI release` 的 `check`、`quality`、`release` 及 `build-macos`（同时构建标准 macOS 与 Monterey 两个包）固定到本机 `macos-arm64` runner，仅 `build-windows` 留在 GitHub 托管 `windows-latest`；`quality.yml` 增加 `runner` 输入并仅在 Linux 安装 Qt 依赖，`release` 构造资产列表改为兼容 macOS bash 3.2，`GUI release retry` 改为识别任意因托管 runner 未分配而取消的 build job；同步 AGENTS 与 release skill。
 - [x] **T88 · 会话结束后不再残留红色错误态**（2026-12-23）：采集结束前服务端 session 已消失时，`_on_capture_finished` 仍写入“连接失败”导致轮询无法清除红圈；现将会话级错误标记并仅在会话仍存在时展示，session 列表清空时清除会话级错误（含多会话提示），新增 3 项回归覆盖结束后无残留、会话仍存在时错误保留、多会话错误清除；GUI 289 项单测、ruff/pyright 通过。
 - [x] **T87 · 修复 Windows 通知状态持久化报错**（2026-12-23）：`NotificationStore.persist()` 在 Windows 上调用不存在的 `os.fchmod`，异常时泄漏 fd 导致临时文件 unlink 报 `PermissionError`，每 10s 产生一次 traceback；改为 fdopen 托管关闭、按平台可用性设置私有权限，并补充无 `fchmod` 与写入失败清理临时文件的回归；GUI 286 项单测、ruff/pyright 通过。
 - [x] **T86 · 设置窗口关闭后恢复控制器状态**（2026-12-23）：`do_edit_server()` 进入 `settings` 后关闭设置窗口不恢复，导致 `do_poll_sessions()` 的自动上线条件长期不满足、自动会话被静默忽略；现记录打开前状态，设置对话框 `finished` 时恢复，新增自动上线恢复与界面停留回归；GUI 284 项单测、ruff/pyright 通过。

@@ -26,6 +26,7 @@ description: Use when the user asks to 发布客户端 / 发 gui 版 / 发版 / 
 ## 前置
 
 - 当前仓库是 `isaachan/meetingadvisor-client`，默认分支 `main`，仓库 public。
+- 本机 self-hosted runner（标签 `macos-arm64`）在线；`check`、`quality`、`release` 及两个 macOS 包都在该 runner 上执行，仅 Windows 包使用 GitHub 托管 runner。
 - 已配置 GitHub secrets：`MACOS_SIGNING_P12_BASE64`、`MACOS_SIGNING_PASSWORD`、`MACOS_SIGNING_IDENTITY`。
 - 本机有 `gh` 且已登录；仓库根有 `.venv`（已安装 `recorder` 与 `gui[dev]`），或使用 `gui/.venv`。
 - 已阅读 `AGENTS.md` 和 `CONTRACT.md`；契约变更先改 server 仓并 bump。

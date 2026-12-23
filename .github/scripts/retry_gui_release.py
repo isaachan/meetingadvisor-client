@@ -45,7 +45,7 @@ def is_starved(job: dict) -> bool:
         job.get('conclusion') == 'cancelled'
         and int(job.get('runner_id') or 0) == 0
         and not job.get('steps')
-        and str(job.get('name', '')).startswith('build (macos-')
+        and str(job.get('name', '')).startswith('build')
     )
 
 

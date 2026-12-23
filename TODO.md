@@ -1,5 +1,6 @@
 # 待办
 
+- [x] **T92 · 移除设置页关于按钮并在托盘检查更新显示版本**（2026-12-23）：设置窗口去掉「关于」分区、按钮与对应信号/弹窗，版本信息移到托盘菜单「检查更新（vX.Y.Z）」；发现可更新版本时显示「发现新版本 (v当前 -> v目标)」；GUI 290 项、Monterey 41 项单测及两模块 ruff/pyright 通过。
 - [x] **T91 · 文档补充 GUI_SERVER_URL 设置方式**（2026-12-23）：在根 README、GUI README、Monterey README 与 Windows README 记录开发/测试时用 `GUI_SERVER_URL` 覆盖服务器地址的写法、优先级与平台示例。
 - [x] **T90 · 隐藏设置页服务器配置并提供开发环境变量口子**（2026-12-23）：设置窗口移除服务器地址展示与编辑，保存不再改服务器；连接地址支持 `GUI_SERVER_URL` 环境变量覆盖用于测试（非法值忽略并回退），同步 README 与设置保存回归；GUI 290 项、Monterey 41 项单测及两模块 ruff/pyright 通过。
 - [x] **T89 · 发版 macOS 作业迁移到本机 self-hosted runner**（2026-12-23）：`GUI release` 的 `check`、`quality`、`release` 及 `build-macos`（同时构建标准 macOS 与 Monterey 两个包）固定到本机 `macos-arm64` runner，仅 `build-windows` 留在 GitHub 托管 `windows-latest`；`quality.yml` 增加 `runner` 输入并仅在 Linux 安装 Qt 依赖，`release` 构造资产列表改为兼容 macOS bash 3.2，`GUI release retry` 改为识别任意因托管 runner 未分配而取消的 build job；同步 AGENTS 与 release skill。

@@ -201,10 +201,6 @@ class MontereyWindow(MainWindow):
     def _clear_required_notice(self, _result):
         self._required_notice = None
 
-    def _show_about(self):
-        QMessageBox.about(self, '关于会参谋',
-                          f'会参谋 {__version__} · Monterey r{REVISION}\n最低 macOS 12.3（arm64）')
-
     def _save_server(self, auto_connect, auto_start, notifications_paused=False):
         try:
             startup.set_enabled(auto_start)

@@ -17,6 +17,7 @@ try:
 except ImportError:
     PYSIDE_READY = False
 
+from gui import __version__ as GUI_VERSION
 from gui import config as config_mod
 from gui.api import ApiError, NetworkError
 from gui.diagnostics import DiagnosticsManager
@@ -282,13 +283,13 @@ class AppSmokeTests(unittest.TestCase):
         self.assertFalse(page.heard_button.isEnabled())
         self.assertFalse(page.export_button.isEnabled())
 
-    def test_settings_about_button(self):
+    def test_settings_has_no_about_button(self):
         self.login_with_stored_token()
         self.window._open_settings()
-        with patch('gui.app.QMessageBox.about') as about:
-            self.window.settings_page.about_button.click()
-        about.assert_called_once()
-        self.assertIn('会参谋客户端', about.call_args.args[2])
+        page = self.window.settings_page
+        self.assertFalse(hasattr(page, 'about_button'))
+        texts = [label.text() for label in page.findChildren(QLabel)]
+        self.assertNotIn('关于', texts)
 
     def test_enabling_diagnostics_during_capture_records_current_session(self):
         self.login_with_stored_token()
@@ -319,12 +320,16 @@ class AppSmokeTests(unittest.TestCase):
 
     def test_manual_check_with_no_update_reports_latest(self):
         stub = self._stub_updater()
+        action = self.window.tray.check_update_action
+        self.assertEqual(action.text(), f'检查更新（v{GUI_VERSION}）')
         with patch.object(QMessageBox, 'information') as info:
             self.window._check_updates(manual=True)
+            self.assertEqual(action.text(), '正在检查更新…')
             stub.state = 'idle'
             self.window._on_updater_state('idle')
         self.assertEqual(stub.check_calls, 1)
         info.assert_called_once()
+        self.assertEqual(action.text(), f'检查更新（v{GUI_VERSION}）')
 
     def test_update_failure_menu_distinguishes_stages_and_check_retries_check(self):
         stub = self._stub_updater()
@@ -406,8 +411,12 @@ class AppSmokeTests(unittest.TestCase):
                                 self.window._on_update_available({
                                     'kind': 'recommended', 'version': '0.1.9'})
                                 recommend.assert_called_once()
+                                self.assertEqual(
+                                    self.window.tray.update_action.text(),
+                                    f'发现新版本 (v{GUI_VERSION} -> v0.1.9)')
                             self.assertEqual(connection_state(), before)
-                            self.assertEqual(action.text(), '检查更新')
+                            self.assertEqual(
+                                action.text(), f'检查更新（v{GUI_VERSION}）')
                             self.assertTrue(action.isEnabled())
                             self.assertEqual(info.call_count, int(manual and outcome != 'available'))
 

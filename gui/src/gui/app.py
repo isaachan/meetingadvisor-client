@@ -695,6 +695,7 @@ class MainWindow(QMainWindow):
         self.updater.ready.connect(self._on_update_ready)
         self.updater.failed.connect(self._on_update_failed)
         self.updater.state_changed.connect(self._on_updater_state)
+        self._sync_tray_update()
         self._update_timer = QTimer(self)
         self._update_timer.setInterval(UPDATE_CHECK_INTERVAL_MS)
         self._update_timer.timeout.connect(self._check_updates)
@@ -722,7 +723,6 @@ class MainWindow(QMainWindow):
             self._toggle_diagnostics)
         self.settings_page.heard_clicked.connect(self._on_heard_remote_audio)
         self.settings_page.export_clicked.connect(self._export_diagnostics)
-        self.settings_page.about_clicked.connect(self._show_about)
         self.login_page.regenerate.connect(
             lambda: controller.run_async(controller.do_start_login))
         self.dashboard_page.connect_clicked.connect(self._start_capture)
@@ -906,7 +906,8 @@ class MainWindow(QMainWindow):
 
     def _sync_tray_update(self):
         self.tray.check_update_action.setText(
-            '正在检查更新…' if self._checking_updates else '检查更新')
+            '正在检查更新…' if self._checking_updates
+            else f'检查更新（v{__version__}）')
         self.tray.check_update_action.setEnabled(not self._checking_updates)
         if self._checking_updates:
             self.tray.set_update(None)
@@ -921,7 +922,8 @@ class MainWindow(QMainWindow):
         elif state == 'available':
             version = (self._available_decision or {}).get('version')
             self.tray.set_update(
-                f'有新版本 {version}' if version else '有新版本', enabled=True)
+                f'发现新版本 (v{__version__} -> v{version})'
+                if version else '发现新版本', enabled=True)
         elif state == 'failed':
             label = {'check': '检查更新失败', 'download': '下载更新失败',
                      'prepare': '更新安装准备失败'}.get(
@@ -1147,9 +1149,6 @@ class MainWindow(QMainWindow):
             self._close_and_quit()
         elif not self._quit_pending:
             self._apply_pending = False
-
-    def _show_about(self):
-        QMessageBox.about(self, '关于会参谋', f'会参谋客户端 {__version__}')
 
     def _request_quit(self, *, confirm=False):
         """True when the app may quit now; False when deferred or cancelled."""

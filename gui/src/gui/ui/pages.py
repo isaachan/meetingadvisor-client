@@ -28,7 +28,6 @@ class SettingsPage(QWidget):
     diagnostics_toggled = Signal(bool)
     heard_clicked = Signal()
     export_clicked = Signal()
-    about_clicked = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -59,11 +58,6 @@ class SettingsPage(QWidget):
         diagnostics_buttons.addWidget(self.export_button)
         diagnostics_buttons.addStretch(1)
         layout.addLayout(diagnostics_buttons)
-        layout.addWidget(QLabel('关于'))
-        self.about_button = QPushButton('关于会参谋')
-        self.about_button.clicked.connect(self.about_clicked.emit)
-        layout.addWidget(self.about_button, 0,
-                         Qt.AlignmentFlag.AlignLeft)
         self.set_diagnostics(enabled=False, has_export=False)
         self.error_label = QLabel('')
         self.error_label.setStyleSheet('color: #c6504b')

@@ -106,11 +106,6 @@ class TrayIcon(QObject):
     settings_requested = Signal()
     check_updates_requested = Signal()
     update_requested = Signal()
-    about_requested = Signal()
-    diagnostics_toggle_requested = Signal(bool)
-    heard_requested = Signal()
-    export_requested = Signal()
-    notification_pause_requested = Signal(bool)
     quit_requested = Signal()
 
     def __init__(self, parent=None):
@@ -122,8 +117,6 @@ class TrayIcon(QObject):
         self.tray.setIcon(tray_icon(IDLE_COLOR))
 
         self.menu = QMenu()
-        self.open_action = self.menu.addAction('打开会参谋')
-        self.open_action.triggered.connect(lambda: self.open_requested.emit())
         self.connect_action = self.menu.addAction('连接')
         self.connect_action.triggered.connect(
             lambda: self.connect_requested.emit())
@@ -141,23 +134,6 @@ class TrayIcon(QObject):
         self.update_action.setVisible(False)
         self.update_action.triggered.connect(
             lambda: self.update_requested.emit())
-        self.about_action = self.menu.addAction('关于')
-        self.about_action.triggered.connect(lambda: self.about_requested.emit())
-        self.pause_action = self.menu.addAction('暂停桌面弹出')
-        self.pause_action.setCheckable(True)
-        self.pause_action.triggered.connect(
-            lambda checked: self.notification_pause_requested.emit(checked))
-        self.menu.addSeparator()
-        self.diagnostics_action = self.menu.addAction('开启诊断模式')
-        self.diagnostics_action.setCheckable(True)
-        self.diagnostics_action.triggered.connect(
-            lambda checked: self.diagnostics_toggle_requested.emit(checked))
-        self.heard_action = self.menu.addAction('我能听到对方')
-        self.heard_action.setVisible(False)
-        self.heard_action.triggered.connect(lambda: self.heard_requested.emit())
-        self.export_action = self.menu.addAction('导出诊断包…')
-        self.export_action.setVisible(False)
-        self.export_action.triggered.connect(lambda: self.export_requested.emit())
         self.menu.addSeparator()
         self.quit_action = self.menu.addAction('退出')
         self.quit_action.triggered.connect(lambda: self.quit_requested.emit())
@@ -174,7 +150,6 @@ class TrayIcon(QObject):
         self.ensure_visible()
         if not self.tray.isVisible():
             self._retry_timer.start()
-        self.set_notifications_paused(False)
         self.set_state(color=IDLE_COLOR, label='未登录')
 
     def ensure_visible(self):
@@ -213,17 +188,6 @@ class TrayIcon(QObject):
         self.connect_action.setEnabled(can_connect and not capturing)
         self.disconnect_action.setVisible(capturing)
         self.disconnect_action.setEnabled(capturing)
-
-    def set_notifications_paused(self, paused):
-        """Sync the desktop-notification pause switch."""
-        self.pause_action.setChecked(bool(paused))
-
-    def set_diagnostics(self, *, enabled, has_export=False):
-        self.diagnostics_action.setChecked(enabled)
-        self.diagnostics_action.setText(
-            '关闭诊断模式' if enabled else '开启诊断模式')
-        self.heard_action.setVisible(enabled)
-        self.export_action.setVisible(has_export)
 
     def set_update(self, text=None, *, enabled=False, visible=True):
         """Show the state-dependent update action; ``text=None`` hides it."""

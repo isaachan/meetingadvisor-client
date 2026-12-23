@@ -123,7 +123,7 @@ class AppSmokeTests(unittest.TestCase):
         with patch('gui.app.autostart.set_enabled'):
             page._emit_saved()
         self.assertTrue(config_mod.notification_paused(self.store))
-        self.assertTrue(self.window.tray.pause_action.isChecked())
+        self.assertTrue(page.pause_notifications_checkbox.isChecked())
 
         paused_event = {
             'id': 'n1', 'kind': 'reply', 'category': 'reply', 'title': '周会',
@@ -138,7 +138,9 @@ class AppSmokeTests(unittest.TestCase):
                       for action in self.window.tray.menu.actions()]
         self.assertNotIn('最近通知', menu_texts)
 
-        self.window.tray.pause_action.trigger()
+        page.pause_notifications_checkbox.setChecked(False)
+        with patch('gui.app.autostart.set_enabled'):
+            page._emit_saved()
         self.assertFalse(config_mod.notification_paused(self.store))
         self.assertEqual(config_mod.notification_cursor(self.store), 'c1')
 
@@ -235,21 +237,24 @@ class AppSmokeTests(unittest.TestCase):
     def test_diagnostics_toggle_marker_and_export(self):
         self.login_with_stored_token()
         self.controller.do_poll_sessions()
-        self.assertTrue(self.window.tray.diagnostics_action.isVisible())
-        self.window.tray.diagnostics_action.trigger()
+        self.window._open_settings()
+        page = self.window.settings_page
+        self.assertFalse(page.diagnostics_checkbox.isChecked())
+        self.assertFalse(page.heard_button.isEnabled())
+        self.assertFalse(page.export_button.isEnabled())
+        page.diagnostics_checkbox.setChecked(True)
         self.assertTrue(self.controller.diagnostics.enabled)
         self.assertTrue(config_mod.diagnostics_enabled(self.store))
-        self.assertTrue(self.window.tray.diagnostics_action.isChecked())
-        self.assertEqual(self.window.tray.diagnostics_action.text(), '关闭诊断模式')
-        self.assertTrue(self.window.tray.heard_action.isVisible())
-        self.assertTrue(self.window.tray.export_action.isVisible())
+        self.assertTrue(page.diagnostics_checkbox.isChecked())
+        self.assertTrue(page.heard_button.isEnabled())
+        self.assertTrue(page.export_button.isEnabled())
 
         session = self.client.sessions_payload['sessions'][0]
         self.controller.do_start_capture(session)
         self.assertTrue(self.controller.capturing)
         self.controller.poll_capture_stats()
-        self.assertTrue(self.window.tray.export_action.isVisible())
-        self.window.tray.heard_action.trigger()
+        self.assertTrue(page.export_button.isEnabled())
+        page.heard_button.click()
         self.controller.job.finish()
         self.controller.poll_capture_stats()
 
@@ -271,10 +276,19 @@ class AppSmokeTests(unittest.TestCase):
             self.assertIn('manifest.json', archive.namelist())
             self.assertFalse(any(name.endswith('.wav') for name in archive.namelist()))
 
-        self.window.tray.diagnostics_action.trigger()
+        page.diagnostics_checkbox.setChecked(False)
         self.assertFalse(self.controller.diagnostics.enabled)
         self.assertFalse(config_mod.diagnostics_enabled(self.store))
-        self.assertFalse(self.window.tray.heard_action.isVisible())
+        self.assertFalse(page.heard_button.isEnabled())
+        self.assertFalse(page.export_button.isEnabled())
+
+    def test_settings_about_button(self):
+        self.login_with_stored_token()
+        self.window._open_settings()
+        with patch('gui.app.QMessageBox.about') as about:
+            self.window.settings_page.about_button.click()
+        about.assert_called_once()
+        self.assertIn('会参谋客户端', about.call_args.args[2])
 
     def test_enabling_diagnostics_during_capture_records_current_session(self):
         self.login_with_stored_token()
@@ -887,7 +901,7 @@ class AppSmokeTests(unittest.TestCase):
                     self.assertTrue(self.window._session_timer.isActive())
                     self.assertFalse(self.window._quit_pending)
                     quit_mock.assert_not_called()
-                    self.window.tray.open_action.trigger()
+                    self.window._show_from_tray()
                     self.assertTrue(self.window.isVisible())
                     if job is not None:
                         self.assertFalse(job.stop_requested)
@@ -991,7 +1005,7 @@ class AppSmokeTests(unittest.TestCase):
             self.window._on_app_state(Qt.ApplicationState.ApplicationActive)
             self.app.processEvents()
             self.assertFalse(self.window.isVisible())
-            self.window.tray.open_action.trigger()
+            self.window._show_from_tray()
             self.app.processEvents()
             self.assertTrue(self.window.isVisible())
             self.assertFalse(self.window._hidden_to_tray)

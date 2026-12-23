@@ -668,12 +668,6 @@ class MainWindow(QMainWindow):
         self.tray.check_updates_requested.connect(
             lambda: self._check_updates(manual=True))
         self.tray.update_requested.connect(self._on_update_action)
-        self.tray.about_requested.connect(self._show_about)
-        self.tray.diagnostics_toggle_requested.connect(self._toggle_diagnostics)
-        self.tray.heard_requested.connect(self._on_heard_remote_audio)
-        self.tray.export_requested.connect(self._export_diagnostics)
-        self.tray.notification_pause_requested.connect(
-            self._toggle_notifications_paused)
         self.tray.quit_requested.connect(self._tray_quit)
         self.popup_manager = PopupManager(self)
         self.popup_manager.activated.connect(self._show_from_tray)
@@ -682,8 +676,6 @@ class MainWindow(QMainWindow):
             self.popup_manager.show_notification)
         controller.notification_pause_changed.connect(
             self._on_notification_pause_changed)
-        self.tray.set_notifications_paused(
-            config_mod.notification_paused(controller.store))
         if self._app is not None:
             self._app.setQuitOnLastWindowClosed(False)
             self._app.installEventFilter(self)
@@ -717,6 +709,11 @@ class MainWindow(QMainWindow):
         self.settings_page.saved.connect(self._save_server)
         self.settings_page.logout_clicked.connect(
             lambda: controller.run_async(controller.do_logout))
+        self.settings_page.diagnostics_toggled.connect(
+            self._toggle_diagnostics)
+        self.settings_page.heard_clicked.connect(self._on_heard_remote_audio)
+        self.settings_page.export_clicked.connect(self._export_diagnostics)
+        self.settings_page.about_clicked.connect(self._show_about)
         self.login_page.regenerate.connect(
             lambda: controller.run_async(controller.do_start_login))
         self.dashboard_page.connect_clicked.connect(self._start_capture)
@@ -732,12 +729,16 @@ class MainWindow(QMainWindow):
             controller.diagnostics.enabled, controller.diagnostics.has_exportable())
 
     def _on_diagnostics_changed(self, enabled, has_exportable):
-        self.tray.set_diagnostics(enabled=enabled, has_export=has_exportable)
+        self.settings_page.set_diagnostics(
+            enabled=enabled, has_export=has_exportable)
 
     def _toggle_diagnostics(self, enabled):
         result = self.controller.do_set_diagnostics(enabled)
         if enabled and not result:
             LOG.warning('diagnostic mode could not be enabled')
+            self._on_diagnostics_changed(
+                self.controller.diagnostics.enabled,
+                self.controller.diagnostics.has_exportable())
             QMessageBox.warning(self, '诊断模式', '无法开启诊断模式，请检查磁盘权限。')
 
     def _on_heard_remote_audio(self):
@@ -823,10 +824,6 @@ class MainWindow(QMainWindow):
 
     def _on_notification_pause_changed(self, paused):
         self.settings_page.pause_notifications_checkbox.setChecked(paused)
-        self.tray.set_notifications_paused(paused)
-
-    def _toggle_notifications_paused(self, checked):
-        self.controller.do_set_notifications_paused(checked)
 
     def _show_from_tray(self):
         if self.controller.quitting:
@@ -1296,6 +1293,9 @@ class MainWindow(QMainWindow):
             config_mod.auto_start_enabled(self.controller.store))
         self.settings_page.pause_notifications_checkbox.setChecked(
             config_mod.notification_paused(self.controller.store))
+        self._on_diagnostics_changed(
+            self.controller.diagnostics.enabled,
+            self.controller.diagnostics.has_exportable())
         self.settings_page.url_edit.setEnabled(not self.controller.capturing)
         self.settings_page.restore_button.setEnabled(not self.controller.capturing)
         self.settings_page.logout_button.setEnabled(

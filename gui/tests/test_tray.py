@@ -112,51 +112,20 @@ class TrayTests(unittest.TestCase):
         self.assertEqual(opens, [])
 
 
-    def test_diagnostics_menu_state_and_signals(self):
+    def test_menu_keeps_only_core_entry_points(self):
         icon = tray.TrayIcon()
         self.addCleanup(icon.tray.hide)
         self.addCleanup(icon._retry_timer.stop)
-        icon.set_diagnostics(enabled=False, has_export=False)
-        self.assertFalse(icon.diagnostics_action.isChecked())
-        self.assertEqual(icon.diagnostics_action.text(), '开启诊断模式')
-        self.assertFalse(icon.heard_action.isVisible())
-        self.assertFalse(icon.export_action.isVisible())
+        texts = [action.text() for action in icon.menu.actions()
+                 if not action.isSeparator()]
+        self.assertEqual(texts, ['连接', '断开', '设置', '检查更新',
+                                 '有新版本', '退出'])
+        for removed in ('打开会参谋', '关于', '暂停桌面弹出',
+                        '开启诊断模式', '我能听到对方', '导出诊断包…',
+                        '最近通知'):
+            self.assertNotIn(removed, texts)
 
-        icon.set_diagnostics(enabled=True, has_export=True)
-        self.assertTrue(icon.diagnostics_action.isChecked())
-        self.assertEqual(icon.diagnostics_action.text(), '关闭诊断模式')
-        self.assertTrue(icon.heard_action.isVisible())
-        self.assertTrue(icon.export_action.isVisible())
-
-        events = []
-        icon.diagnostics_toggle_requested.connect(
-            lambda checked: events.append(('toggle', checked)))
-        icon.heard_requested.connect(lambda: events.append(('heard',)))
-        icon.export_requested.connect(lambda: events.append(('export',)))
-        icon.diagnostics_action.trigger()
-        icon.heard_action.trigger()
-        icon.export_action.trigger()
-        self.assertEqual(events, [('toggle', False), ('heard',), ('export',)])
-
-    def test_notifications_pause_switch_and_no_history_menu(self):
-        icon = tray.TrayIcon()
-        self.addCleanup(icon.tray.hide)
-        self.addCleanup(icon._retry_timer.stop)
-        icon.set_notifications_paused(True)
-        self.assertTrue(icon.pause_action.isChecked())
-        menu_texts = [action.text() for action in icon.menu.actions()]
-        self.assertNotIn('最近通知', menu_texts)
-
-        events = []
-        icon.notification_pause_requested.connect(
-            lambda checked: events.append(('pause', checked)))
-        icon.pause_action.trigger()
-        self.assertEqual(events, [('pause', False)])
-
-        icon.set_notifications_paused(False)
-        self.assertFalse(icon.pause_action.isChecked())
-
-    def test_quit_stays_last_after_diagnostics_actions(self):
+    def test_quit_stays_last(self):
         icon = tray.TrayIcon()
         self.addCleanup(icon.tray.hide)
         self.addCleanup(icon._retry_timer.stop)
@@ -179,18 +148,16 @@ class TrayTests(unittest.TestCase):
         icon.set_update(None)
         self.assertFalse(icon.update_action.isVisible())
 
-    def test_update_and_about_signals(self):
+    def test_update_signals(self):
         icon = tray.TrayIcon()
         self.addCleanup(icon.tray.hide)
         events = []
         icon.check_updates_requested.connect(lambda: events.append('check'))
         icon.update_requested.connect(lambda: events.append('update'))
-        icon.about_requested.connect(lambda: events.append('about'))
         icon.check_update_action.trigger()
         icon.set_update('有新版本', enabled=True)
         icon.update_action.trigger()
-        icon.about_action.trigger()
-        self.assertEqual(events, ['check', 'update', 'about'])
+        self.assertEqual(events, ['check', 'update'])
 
 
 if __name__ == '__main__':

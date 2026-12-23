@@ -25,6 +25,10 @@ BASE_STYLE = '''
 class SettingsPage(QWidget):
     saved = Signal(str, bool, bool, bool)
     logout_clicked = Signal()
+    diagnostics_toggled = Signal(bool)
+    heard_clicked = Signal()
+    export_clicked = Signal()
+    about_clicked = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -45,6 +49,26 @@ class SettingsPage(QWidget):
         self.pause_notifications_checkbox = QCheckBox('暂停桌面弹出')
         self.pause_notifications_checkbox.setChecked(False)
         layout.addWidget(self.pause_notifications_checkbox)
+        layout.addWidget(QLabel('诊断'))
+        self.diagnostics_checkbox = QCheckBox('开启诊断模式')
+        self.diagnostics_checkbox.toggled.connect(
+            self.diagnostics_toggled.emit)
+        layout.addWidget(self.diagnostics_checkbox)
+        diagnostics_buttons = QHBoxLayout()
+        self.heard_button = QPushButton('我能听到对方')
+        self.heard_button.clicked.connect(self.heard_clicked.emit)
+        diagnostics_buttons.addWidget(self.heard_button)
+        self.export_button = QPushButton('导出诊断包…')
+        self.export_button.clicked.connect(self.export_clicked.emit)
+        diagnostics_buttons.addWidget(self.export_button)
+        diagnostics_buttons.addStretch(1)
+        layout.addLayout(diagnostics_buttons)
+        layout.addWidget(QLabel('关于'))
+        self.about_button = QPushButton('关于会参谋')
+        self.about_button.clicked.connect(self.about_clicked.emit)
+        layout.addWidget(self.about_button, 0,
+                         Qt.AlignmentFlag.AlignLeft)
+        self.set_diagnostics(enabled=False, has_export=False)
         self.error_label = QLabel('')
         self.error_label.setStyleSheet('color: #c6504b')
         layout.addWidget(self.error_label)
@@ -74,6 +98,13 @@ class SettingsPage(QWidget):
         self.pause_notifications_checkbox.setChecked(False)
         self.show_error('')
 
+    def set_diagnostics(self, *, enabled, has_export=False):
+        self.diagnostics_checkbox.blockSignals(True)
+        self.diagnostics_checkbox.setChecked(enabled)
+        self.diagnostics_checkbox.blockSignals(False)
+        self.heard_button.setEnabled(enabled)
+        self.export_button.setEnabled(enabled and has_export)
+
     def show_error(self, message):
         self.error_label.setText(message)
 
@@ -90,7 +121,7 @@ class SettingsDialog(QDialog):
         layout.setContentsMargins(0, 0, 0, 0)
         self.page = SettingsPage()
         layout.addWidget(self.page)
-        self.resize(360, 300)
+        self.resize(360, 460)
 
 
 class LoginPage(QWidget):

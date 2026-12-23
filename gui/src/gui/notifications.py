@@ -1,8 +1,8 @@
-"""Desktop notification state: event normalization, local history and dedupe.
+"""Desktop notification state: event normalization and dedupe.
 
-The server renders the final plain text; the client keeps a small local
-history (for the tray panel) and the last seen ids (to avoid duplicate popups
-after a restart or an interrupted cursor write).
+The server renders the final plain text; the client only keeps the last seen
+ids locally to avoid duplicate popups after a restart or an interrupted cursor
+write. No notification history is stored locally.
 """
 from __future__ import annotations
 
@@ -15,7 +15,6 @@ from typing import Any
 
 LOG = logging.getLogger(__name__)
 
-HISTORY_LIMIT = 50
 SEEN_LIMIT = 200
 DEFAULT_PAGE_LIMIT = 50
 MAX_TEXT_LENGTH = 4000
@@ -23,7 +22,7 @@ TOAST_DURATION_MS = 9000
 CARD_MAX_HEIGHT = 360
 MAX_PAGES_PER_POLL = 20
 
-HISTORY_FILENAME = 'notifications.json'
+STATE_FILENAME = 'notifications.json'
 
 
 def normalize_notification(raw: Any) -> dict[str, Any] | None:
@@ -72,11 +71,10 @@ def notification_heading(event: dict[str, Any]) -> str:
 
 
 class NotificationStore:
-    """Newest-first history plus seen ids, optionally persisted as JSON."""
+    """Seen notification ids, optionally persisted as JSON for dedupe."""
 
     def __init__(self, path: Path | str | None = None):
         self.path = Path(path) if path is not None else None
-        self._history: list[dict[str, Any]] = []
         self._seen: list[str] = []
         self._load()
 
@@ -89,31 +87,24 @@ class NotificationStore:
         except FileNotFoundError:
             return
         except (OSError, ValueError, UnicodeDecodeError):
-            LOG.warning('invalid notification history file: %s', self.path.name)
+            LOG.warning('invalid notification state file: %s', self.path.name)
             return
         if not isinstance(payload, dict):
             return
-        history = payload.get('history')
-        if isinstance(history, list):
-            for item in history:
-                event = normalize_notification(item)
-                if event is not None and len(self._history) < HISTORY_LIMIT:
-                    self._history.append(event)
         seen = payload.get('seen')
         if isinstance(seen, list):
             for item in seen:
                 if isinstance(item, str) and item and item not in self._seen:
                     self._seen.append(item)
             self._seen = self._seen[-SEEN_LIMIT:]
-
-    def history(self) -> list[dict[str, Any]]:
-        return [dict(item) for item in self._history]
+        if 'history' in payload:
+            self.persist()
 
     def is_seen(self, event_id: str) -> bool:
         return event_id in self._seen
 
     def add(self, event: dict[str, Any]) -> bool:
-        """Add an event; False when its id was already processed."""
+        """Record an event id; False when its id was already processed."""
         event_id = event.get('id')
         if not isinstance(event_id, str) or not event_id:
             return False
@@ -122,12 +113,9 @@ class NotificationStore:
         self._seen.append(event_id)
         if len(self._seen) > SEEN_LIMIT:
             self._seen = self._seen[-SEEN_LIMIT:]
-        self._history.insert(0, dict(event))
-        del self._history[HISTORY_LIMIT:]
         return True
 
     def clear(self) -> None:
-        self._history = []
         self._seen = []
         self.persist()
 
@@ -142,7 +130,7 @@ class NotificationStore:
             try:
                 os.fchmod(fd, 0o600)
                 with os.fdopen(fd, 'w', encoding='utf-8') as handle:
-                    json.dump({'history': self._history, 'seen': self._seen},
+                    json.dump({'seen': self._seen},
                               handle, ensure_ascii=False, indent=2)
                     handle.write('\n')
                     handle.flush()
@@ -151,4 +139,4 @@ class NotificationStore:
             finally:
                 temporary.unlink(missing_ok=True)
         except OSError:
-            LOG.warning('cannot persist notification history', exc_info=True)
+            LOG.warning('cannot persist notification state', exc_info=True)

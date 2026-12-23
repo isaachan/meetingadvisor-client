@@ -127,13 +127,13 @@ class AppSmokeTests(unittest.TestCase):
 
         paused_event = {
             'id': 'n1', 'kind': 'reply', 'category': 'reply', 'title': '周会',
-            'meeting_no': '111', 'session_id': 's-1', 'text': '暂停时仍入历史',
+            'meeting_no': '111', 'session_id': 's-1', 'text': '暂停时不弹窗',
             'created_at': 100.0, 'popup': True, 'cursor': 'n1'}
         self.client.notifications_payload = {
             'notifications': [paused_event], 'next_cursor': 'c1'}
         self.controller.do_poll_notifications()
         self.assertIsNone(self.window.popup_manager.reply_card)
-        self.assertEqual(self.controller.notifications_history()[0]['id'], 'n1')
+        self.assertTrue(self.controller.notification_store.is_seen('n1'))
         menu_texts = [action.text()
                       for action in self.window.tray.menu.actions()]
         self.assertNotIn('最近通知', menu_texts)

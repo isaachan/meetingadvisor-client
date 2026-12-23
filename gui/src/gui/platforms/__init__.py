@@ -36,7 +36,7 @@ def diagnostics_root() -> Path:
 
 
 def notification_root() -> Path:
-    """Local folder for the desktop notification history file."""
+    """Local folder for the desktop notification dedupe state file."""
     return _impl().notification_root()
 
 

@@ -44,36 +44,42 @@ class NotificationStoreTests(unittest.TestCase):
         self.assertTrue(event['popup'])
         self.assertIsNone(notifications_mod.normalize_notification({}))
 
-    def test_history_dedupe_order_persist_and_clear(self):
+    def test_dedupe_persist_and_clear(self):
         store = notifications_mod.NotificationStore(self.path)
         self.assertTrue(store.add(self.event('n1', text='第一条')))
         self.assertFalse(store.add(self.event('n1', text='重复')))
         self.assertTrue(store.add(self.event('n2', text='第二条')))
-        self.assertEqual([item['id'] for item in store.history()], ['n2', 'n1'])
         store.persist()
+        self.assertEqual(json.loads(self.path.read_text()), {
+            'seen': ['n1', 'n2']})
         restarted = notifications_mod.NotificationStore(self.path)
-        self.assertEqual([item['id'] for item in restarted.history()],
-                         ['n2', 'n1'])
         self.assertTrue(restarted.is_seen('n1'))
+        self.assertTrue(restarted.is_seen('n2'))
         restarted.clear()
-        self.assertEqual(restarted.history(), [])
         self.assertFalse(restarted.is_seen('n1'))
         empty = notifications_mod.NotificationStore(self.path)
-        self.assertEqual(empty.history(), [])
+        self.assertFalse(empty.is_seen('n1'))
 
-    def test_history_and_seen_are_bounded(self):
+    def test_legacy_history_is_dropped_from_disk(self):
+        self.path.write_text(json.dumps({
+            'history': [{'id': 'old', 'text': '不该保留'}],
+            'seen': ['old']}), encoding='utf-8')
+        store = notifications_mod.NotificationStore(self.path)
+        self.assertTrue(store.is_seen('old'))
+        self.assertEqual(json.loads(self.path.read_text()), {'seen': ['old']})
+
+    def test_seen_are_bounded(self):
         store = notifications_mod.NotificationStore(None)
         for index in range(notifications_mod.SEEN_LIMIT + 20):
             store.add(self.event(f'n{index}'))
-        self.assertEqual(len(store.history()), notifications_mod.HISTORY_LIMIT)
         self.assertFalse(store.is_seen('n0'))
         self.assertTrue(store.is_seen(
             f'n{notifications_mod.SEEN_LIMIT + 19}'))
 
-    def test_corrupt_history_file_is_ignored(self):
+    def test_corrupt_state_file_is_ignored(self):
         self.path.write_text('{bad', encoding='utf-8')
         store = notifications_mod.NotificationStore(self.path)
-        self.assertEqual(store.history(), [])
+        self.assertFalse(store.is_seen('n1'))
         self.assertTrue(store.add(self.event('n1')))
 
 
@@ -144,10 +150,7 @@ class NotificationControllerTests(unittest.TestCase):
         self.controller.token = 'dt-1'
         self.controller.client = self.client
         self.popped = []
-        self.history = []
         self.controller.notification_popup.connect(self.popped.append)
-        self.controller.notifications_changed.connect(
-            lambda entries: self.history.append(entries))
         self.controller.run_async = lambda work: None
 
     def event(self, event_id, **extra):
@@ -157,7 +160,7 @@ class NotificationControllerTests(unittest.TestCase):
         event.update(extra)
         return event
 
-    def test_poll_persists_cursor_history_and_dedupes(self):
+    def test_poll_persists_cursor_and_dedupes(self):
         self.client.notifications_payloads = [
             {'notifications': [self.event('n1'), self.event('n2', popup=False)],
              'next_cursor': 'c2'}]
@@ -165,8 +168,7 @@ class NotificationControllerTests(unittest.TestCase):
         self.assertEqual([item['id'] for item in popped], ['n1'])
         self.assertEqual([item['id'] for item in self.popped], ['n1'])
         self.assertEqual(config_mod.notification_cursor(self.store), 'c2')
-        self.assertEqual([item['id'] for item in self.history[-1]],
-                         ['n2', 'n1'])
+        self.assertTrue(self.controller.notification_store.is_seen('n2'))
         self.assertEqual(self.client.notification_calls[-1],
                          ('dt-1', None, 50))
         # Restarted client with the same cursor does not re-popup n1.
@@ -189,13 +191,13 @@ class NotificationControllerTests(unittest.TestCase):
         self.assertEqual(self.client.notification_calls[1][1], 'n49')
         self.assertEqual(config_mod.notification_cursor(self.store), 'n50')
 
-    def test_paused_switch_skips_popup_but_keeps_history_and_cursor(self):
+    def test_paused_switch_skips_popup_but_advances_cursor(self):
         config_mod.save_notification_paused(self.store, True)
         self.client.notifications_payloads = [
             {'notifications': [self.event('n1')], 'next_cursor': 'c1'}]
         self.controller.do_poll_notifications()
         self.assertEqual(self.popped, [])
-        self.assertEqual(self.history[-1][0]['id'], 'n1')
+        self.assertTrue(self.controller.notification_store.is_seen('n1'))
         self.assertEqual(config_mod.notification_cursor(self.store), 'c1')
         changes = []
         self.controller.notification_pause_changed.connect(changes.append)
@@ -211,7 +213,6 @@ class NotificationControllerTests(unittest.TestCase):
         self.client.notification_error = ApiError(500, 'internal', 'boom')
         self.assertIsNone(self.controller.do_poll_notifications())
         self.assertEqual(config_mod.notification_cursor(self.store), 'c1')
-        self.assertEqual(self.history, [])
 
     def test_404_disables_silently(self):
         self.client.notifications_errors = [ApiError(404, 'not_found', 'x')]
@@ -252,7 +253,7 @@ class NotificationControllerTests(unittest.TestCase):
         self.assertIsNone(self.controller.do_poll_notifications())
         self.assertEqual(self.controller.state, 'login')
         self.assertIsNone(config_mod.notification_cursor(self.store))
-        self.assertEqual(self.controller.notifications_history(), [])
+        self.assertFalse(self.controller.notification_store.is_seen('old'))
 
     def test_426_enters_update_required(self):
         self.client.notifications_errors = [
@@ -260,16 +261,16 @@ class NotificationControllerTests(unittest.TestCase):
         self.controller.do_poll_notifications()
         self.assertEqual(self.controller.state, 'update_required')
 
-    def test_logout_clears_history_and_cursor_but_keeps_pause(self):
+    def test_logout_clears_seen_and_cursor_but_keeps_pause(self):
         config_mod.save_notification_paused(self.store, True)
         config_mod.save_notification_cursor(self.store, 'c1')
         self.controller.notification_store.add(self.event('n1'))
         self.controller.do_logout()
         self.assertIsNone(config_mod.notification_cursor(self.store))
-        self.assertEqual(self.controller.notifications_history(), [])
+        self.assertFalse(self.controller.notification_store.is_seen('n1'))
         self.assertTrue(config_mod.notification_paused(self.store))
 
-    def test_history_and_seen_survive_restart(self):
+    def test_seen_survives_restart_without_history(self):
         config_mod.save_notification_cursor(self.store, 'c1')
         self.client.notifications_payloads = [
             {'notifications': [self.event('n1')], 'next_cursor': 'c1'}]
@@ -280,10 +281,9 @@ class NotificationControllerTests(unittest.TestCase):
             capture_out_root=self.temporary.name,
             diagnostics_root=Path(self.temporary.name) / 'diag',
             log_dir=Path(self.temporary.name) / 'logs')
-        self.assertEqual([item['id'] for item in restarted.notifications_history()],
-                         ['n1'])
-        self.assertTrue(json.loads((self.root / 'notifications.json').read_text())[
-            'seen'])
+        self.assertTrue(restarted.notification_store.is_seen('n1'))
+        stored = json.loads((self.root / 'notifications.json').read_text())
+        self.assertEqual(stored, {'seen': ['n1']})
 
 
 if __name__ == '__main__':

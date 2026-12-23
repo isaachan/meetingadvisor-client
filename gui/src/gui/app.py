@@ -67,7 +67,6 @@ class Controller(QObject):
     auto_online_started = Signal(dict)
     diagnostics_changed = Signal(bool, bool)  # enabled, has exportable session
     notification_popup = Signal(dict)
-    notifications_changed = Signal(list)
     notification_pause_changed = Signal(bool)
 
     def __init__(self, store, *, client_factory=None, job_factory=None,
@@ -91,9 +90,9 @@ class Controller(QObject):
                 capture_root=capture_out_root or platforms.capture_root(),
                 log_dir=log_dir)
         self.diagnostics = diagnostics
-        history_path = (Path(notifications_root) / notifications_mod.HISTORY_FILENAME
-                        if notifications_root is not None else None)
-        self.notification_store = notifications_mod.NotificationStore(history_path)
+        state_path = (Path(notifications_root) / notifications_mod.STATE_FILENAME
+                      if notifications_root is not None else None)
+        self.notification_store = notifications_mod.NotificationStore(state_path)
         self._notifications_supported = True
         self.auto_reconnect = AutoReconnect()
         self._auto_notified_session_id = None
@@ -319,23 +318,15 @@ class Controller(QObject):
 
     # -- desktop notifications (T78) -------------------------------------------
 
-    def notifications_history(self):
-        return self.notification_store.history()
-
     def do_set_notifications_paused(self, enabled):
         enabled = bool(enabled)
         config_mod.save_notification_paused(self.store, enabled)
         self.notification_pause_changed.emit(enabled)
         return enabled
 
-    def do_clear_notification_history(self):
-        self.notification_store.clear()
-        self.notifications_changed.emit([])
-
     def _clear_notifications_state(self):
         config_mod.clear_notification_cursor(self.store)
         self.notification_store.clear()
-        self.notifications_changed.emit([])
 
     def _disable_notifications(self, reason):
         if self._notifications_supported:
@@ -357,7 +348,7 @@ class Controller(QObject):
         return False
 
     def do_poll_notifications(self):
-        """Pull the desktop notification feed, updating history and cursor."""
+        """Pull the desktop notification feed, updating dedupe state and cursor."""
         if self.token is None or not self._notifications_supported:
             return None
         if self.client is None:
@@ -416,18 +407,14 @@ class Controller(QObject):
             if not isinstance(next_cursor, str) or not next_cursor:
                 next_cursor = last_cursor
             page_popped: list[dict] = []
-            changed = False
             for event in events:
                 if self.notification_store.add(event):
-                    changed = True
                     if event['popup'] and not paused:
                         page_popped.append(event)
             self.notification_store.persist()
             if next_cursor:
                 config_mod.save_notification_cursor(self.store, next_cursor)
                 after = next_cursor
-            if changed:
-                self.notifications_changed.emit(self.notification_store.history())
             for event in page_popped:
                 self.notification_popup.emit(event)
                 popped_all.append(event)

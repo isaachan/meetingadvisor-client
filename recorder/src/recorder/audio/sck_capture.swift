@@ -46,6 +46,16 @@ func parseOptions() -> Options {
 
 let defaultHints = ["com.electron.lark", "lark", "feishu", "飞书"]
 
+func matchesTarget(bundleIdentifier: String, applicationName: String, hints: [String]) -> Bool {
+    let bid = bundleIdentifier.lowercased()
+    if bid.hasPrefix("com.apple.") { return false }
+    let nm = applicationName.lowercased()
+    return hints.contains { hint in
+        let needle = hint.lowercased()
+        return bid.contains(needle) || nm.contains(needle)
+    }
+}
+
 let emitLock = NSLock()
 
 func emit(_ event: String, _ fields: [String: Any] = [:]) {
@@ -201,6 +211,14 @@ final class AudioPump: NSObject, SCStreamOutput, SCStreamDelegate {
 @main
 struct HelperMain {
     static func main() async {
+        if CommandLine.arguments.count >= 5, CommandLine.arguments[1] == "--check-match" {
+            let hints = CommandLine.arguments[4].split(separator: ",").map(String.init)
+            let matched = matchesTarget(bundleIdentifier: CommandLine.arguments[2],
+                                        applicationName: CommandLine.arguments[3],
+                                        hints: hints)
+            print(matched ? "true" : "false")
+            return
+        }
         // Load all linked runtime libraries without requesting capture access.
         if CommandLine.arguments.contains("--check-runtime") {
             emit("runtime", ["ok": true])
@@ -233,11 +251,11 @@ struct HelperMain {
             if opts.diagnostics {
                 refresher.record(content, force: true)
             }
-            let hints = opts.apps.isEmpty ? defaultHints : opts.apps.map { $0.lowercased() }
+            let hints = (opts.apps.isEmpty ? defaultHints : opts.apps).map { $0.lowercased() }
             let matches = content.applications.filter { a -> Bool in
-                let bid = a.bundleIdentifier.lowercased()
-                let nm = a.applicationName.lowercased()
-                return hints.contains { bid.contains($0) || nm.contains($0) }
+                matchesTarget(bundleIdentifier: a.bundleIdentifier,
+                              applicationName: a.applicationName,
+                              hints: hints)
             }
             let filter: SCContentFilter
             if opts.displayWide || matches.isEmpty {

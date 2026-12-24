@@ -1,5 +1,6 @@
 # 待办
 
+- [x] **T99 · 区分 reply 卡片与 toast 的外观**（2026-12-24）：见[计划](docs/plans/2026-12-24-popup-reply-toast.md)。reply 卡使用 440px 深色底 + 蓝色强调描边与常规字号；toast 改为 360px 更矮更轻的中性半透明底、小字号与更小正文上限，并按 kind 显示状态色点（running 绿 / paused 等橙 / ended 灰 / auto_online 蓝 / 失败红 / authorization 黄 / 未知灰）；新增外观与色点回归，GUI 全量单测、ruff、pyright 通过。
 - [x] **T98 · 弹窗 reply 多条并存与自动消失保持**（2026-12-24）：见[计划](docs/plans/2026-12-24-popup-reply-toast.md)。reply 改为 FIFO 多条常驻卡、上限 4 条、各自手动关闭，布局按 newest-first 预算裁剪最旧并保证最新完整可见；toast 保持 9s 自动消失与可关闭；更新 CLIENT 文档、弹窗与应用烟测回归。
 - [x] **T97 · 修复 macOS 飞书会议窗口最小化导致 mic 状态卡未知**：`cf5de92` 后 `reconciledMute` 只接受截图图标作为开麦证据，飞书会议窗口最小化/隐藏/切到其他 Space 时截图找不到窗口，AX 开麦读数被拒，门控持续 `unknown` 关流并显示灰 mic；Swift helper 的 `visualSample` 区分“窗口不在屏幕”，仅在 AX 确认会议窗口且读到开麦、同时屏幕无会议窗口时按 AX 放行，窗口在屏幕但图标未识别/截图失败仍保持 fail-closed；同步 Monterey 兼容 adapter 与决策回归；recorder 单测、ruff/pyright 通过。
 - [x] **T96 · 记录 Windows 静音检测日志与后续诊断方法**：新增 `docs/plans/2026-12-23-windows-mic-mute-diagnosis.md`，记录 2026-12-23 双路重复字幕事故的时间线/根因、`mic state` 日志字段（`detector`/`detail`/`real_samples` 等）、本地 wav 与服务端 `stt final` 核对方式及后续排查步骤；`recorder/README.md` 增加指引。本轮仅文档变更。

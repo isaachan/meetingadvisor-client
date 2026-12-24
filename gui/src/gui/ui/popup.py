@@ -12,21 +12,54 @@ from .. import platforms
 from ..notifications import (CARD_MAX_HEIGHT, TOAST_DURATION_MS,
                              notification_heading)
 
-CARD_WIDTH = 440
+REPLY_CARD_WIDTH = 440
+TOAST_CARD_WIDTH = 360
+CARD_WIDTH = REPLY_CARD_WIDTH
 MARGIN = 24
 SPACING = 12
 BODY_MAX_HEIGHT = CARD_MAX_HEIGHT - 78
+TOAST_MAX_HEIGHT = 140
+TOAST_BODY_MAX_HEIGHT = TOAST_MAX_HEIGHT - 62
 MAX_TOASTS = 3
 MAX_REPLIES = 4
 NATIVE_REAPPLY_MS = 1000
 
-CARD_STYLE = '''
-    QFrame#card {
-        background: rgba(28, 32, 38, 235);
+REPLY_CARD_STYLE = '''
+    QFrame#replyCard {
+        background: rgba(24, 30, 42, 245);
         border: 1px solid #3D7BFF;
         border-radius: 12px;
     }
 '''
+
+TOAST_CARD_STYLE = '''
+    QFrame#toastCard {
+        background: rgba(30, 34, 41, 220);
+        border: 1px solid rgba(255, 255, 255, 48);
+        border-radius: 10px;
+    }
+'''
+
+TOAST_DOT_COLORS = {
+    'session.running': '#3DDC84',
+    'session.waiting': '#F5A623',
+    'session.paused': '#F5A623',
+    'session.draining': '#F5A623',
+    'session.ended': '#9AA4B2',
+    'auto_online.created': '#3D7BFF',
+    'auto_online.switched': '#3D7BFF',
+    'auto_online.switch_failed': '#FF5A5F',
+    'session.binding_mismatch': '#FF5A5F',
+    'authorization.notice': '#F5C451',
+}
+DEFAULT_TOAST_DOT_COLOR = '#8B95A5'
+
+
+def toast_dot_color(event: dict[str, Any]) -> str:
+    kind = event.get('kind')
+    if isinstance(kind, str):
+        return TOAST_DOT_COLORS.get(kind, DEFAULT_TOAST_DOT_COLOR)
+    return DEFAULT_TOAST_DOT_COLOR
 
 
 def fit_newest_first(heights: list[int], budget: int, *,
@@ -72,27 +105,64 @@ class PopupCard(QWidget):
         if always_show is not None:
             self.setAttribute(always_show, True)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        self.setFixedWidth(CARD_WIDTH)
-        self.setMaximumHeight(CARD_MAX_HEIGHT)
+        if persistent:
+            card_width = REPLY_CARD_WIDTH
+            card_max_height = CARD_MAX_HEIGHT
+            body_max_height = BODY_MAX_HEIGHT
+            body_width = card_width - 34
+            margins = (14, 12, 10, 12)
+            spacing = 8
+            title_style = ('color: #dbe7ff; font-weight: 600; font-size: 14px;'
+                           'background: transparent;')
+            body_style = ('color: #ffffff; font-size: 14px;'
+                          'background: transparent;')
+            close_size = 22
+            close_font = 16
+        else:
+            card_width = TOAST_CARD_WIDTH
+            card_max_height = TOAST_MAX_HEIGHT
+            body_max_height = TOAST_BODY_MAX_HEIGHT
+            body_width = card_width - 28
+            margins = (10, 8, 8, 8)
+            spacing = 6
+            title_style = ('color: #e6edf7; font-weight: 600; font-size: 12px;'
+                           'background: transparent;')
+            body_style = ('color: #d8dee8; font-size: 12px;'
+                          'background: transparent;')
+            close_size = 18
+            close_font = 13
+        self._body_max_height = body_max_height
+        self._body_width = body_width
+        self.setFixedWidth(card_width)
+        self.setMaximumHeight(card_max_height)
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         self.frame = QFrame(self)
-        self.frame.setObjectName('card')
-        self.frame.setStyleSheet(CARD_STYLE)
+        self.frame.setObjectName('replyCard' if persistent else 'toastCard')
+        self.frame.setStyleSheet(REPLY_CARD_STYLE if persistent
+                                 else TOAST_CARD_STYLE)
         self.frame.installEventFilter(self)
         outer.addWidget(self.frame)
 
         layout = QVBoxLayout(self.frame)
-        layout.setContentsMargins(14, 12, 10, 12)
-        layout.setSpacing(8)
+        layout.setContentsMargins(*margins)
+        layout.setSpacing(spacing)
         header = QHBoxLayout()
-        header.setSpacing(8)
+        header.setSpacing(spacing)
+        self.dot_label: QLabel | None = None
+        if not persistent:
+            self.dot_label = QLabel('●', self.frame)
+            self.dot_label.setStyleSheet(
+                f'color: {toast_dot_color(event)}; font-size: 11px;'
+                'background: transparent;')
+            self.dot_label.setAttribute(
+                Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+            header.addWidget(self.dot_label, 0,
+                             Qt.AlignmentFlag.AlignTop)
         heading = notification_heading(event)
         self.title_label = QLabel(heading, self.frame)
-        self.title_label.setStyleSheet(
-            'color: #dbe7ff; font-weight: 600; font-size: 14px;'
-            'background: transparent;')
+        self.title_label.setStyleSheet(title_style)
         self.title_label.setAttribute(
             Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         if heading:
@@ -101,12 +171,12 @@ class PopupCard(QWidget):
             self.title_label.hide()
             header.addStretch(1)
         self.close_button = QPushButton('×', self.frame)
-        self.close_button.setFixedSize(22, 22)
+        self.close_button.setFixedSize(close_size, close_size)
         self.close_button.setToolTip('关闭')
         self.close_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.close_button.setStyleSheet(
             'QPushButton { color: #cfd8e3; background: transparent;'
-            'border: none; font-size: 16px; padding: 0; }'
+            f'border: none; font-size: {close_font}px; padding: 0; }}'
             'QPushButton:hover { color: #ffffff; }')
         self.close_button.clicked.connect(self.dismiss)
         header.addWidget(self.close_button, 0, Qt.AlignmentFlag.AlignTop)
@@ -117,7 +187,7 @@ class PopupCard(QWidget):
         self.body_area.setFrameShape(QFrame.Shape.NoFrame)
         self.body_area.setHorizontalScrollBarPolicy(
             Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.body_area.setMaximumHeight(BODY_MAX_HEIGHT)
+        self.body_area.setMaximumHeight(body_max_height)
         self.body_area.setStyleSheet('QScrollArea { background: transparent;'
                                      'border: none; }')
         self.body_area.setAttribute(
@@ -128,8 +198,7 @@ class PopupCard(QWidget):
         self.body_label.setTextFormat(Qt.TextFormat.PlainText)
         self.body_label.setWordWrap(True)
         self.body_label.setText(str(event.get('text') or ''))
-        self.body_label.setStyleSheet(
-            'color: #ffffff; font-size: 14px; background: transparent;')
+        self.body_label.setStyleSheet(body_style)
         self.body_label.setAttribute(
             Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self.body_area.setWidget(self.body_label)
@@ -146,10 +215,10 @@ class PopupCard(QWidget):
         self._native_timer.timeout.connect(self._reapply_native)
 
     def _refresh_size(self) -> None:
-        self.body_label.setFixedWidth(CARD_WIDTH - 34)
+        self.body_label.setFixedWidth(self._body_width)
         self.body_label.adjustSize()
-        body_height = min(max(self.body_label.sizeHint().height(), 22),
-                          BODY_MAX_HEIGHT)
+        body_height = min(max(self.body_label.sizeHint().height(), 18),
+                          self._body_max_height)
         self.body_area.setFixedHeight(body_height)
         self.adjustSize()
 

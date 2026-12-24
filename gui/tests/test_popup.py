@@ -104,6 +104,57 @@ class PopupTests(unittest.TestCase):
         card.dismiss()
         self.assertFalse(card._timer.isActive())
 
+    def test_reply_and_toast_have_distinct_look_and_feel(self):
+        reply = popup.PopupCard(self.event(), persistent=True)
+        self.addCleanup(reply.deleteLater)
+        toast = popup.PopupCard(
+            self.event(id='status1', category='status', kind='session.running'),
+            persistent=False)
+        self.addCleanup(toast.deleteLater)
+        self.assertEqual(reply.frame.objectName(), 'replyCard')
+        self.assertEqual(toast.frame.objectName(), 'toastCard')
+        self.assertEqual(reply.width(), popup.REPLY_CARD_WIDTH)
+        self.assertEqual(toast.width(), popup.TOAST_CARD_WIDTH)
+        self.assertLess(popup.TOAST_CARD_WIDTH, popup.REPLY_CARD_WIDTH)
+        self.assertLess(popup.TOAST_MAX_HEIGHT,
+                        notifications_mod.CARD_MAX_HEIGHT)
+        self.assertIn('#3D7BFF', reply.frame.styleSheet())
+        self.assertNotIn('#3D7BFF', toast.frame.styleSheet())
+        self.assertIsNone(reply.dot_label)
+        self.assertIsNotNone(toast.dot_label)
+        self.assertIn('#3DDC84', toast.dot_label.styleSheet())
+        self.assertIn('14px', reply.body_label.styleSheet())
+        self.assertIn('12px', toast.body_label.styleSheet())
+
+    def test_toast_dot_colors_follow_notification_kind(self):
+        cases = {
+            'session.running': '#3DDC84',
+            'session.paused': '#F5A623',
+            'session.draining': '#F5A623',
+            'session.ended': '#9AA4B2',
+            'auto_online.created': '#3D7BFF',
+            'auto_online.switch_failed': '#FF5A5F',
+            'session.binding_mismatch': '#FF5A5F',
+            'authorization.notice': '#F5C451',
+            'unknown.kind': popup.DEFAULT_TOAST_DOT_COLOR,
+        }
+        for kind, color in cases.items():
+            self.assertEqual(popup.toast_dot_color({'kind': kind}), color)
+        self.assertEqual(popup.toast_dot_color({}),
+                         popup.DEFAULT_TOAST_DOT_COLOR)
+
+    def test_mixed_width_cards_share_the_right_edge(self):
+        manager = popup.PopupManager()
+        self.addCleanup(manager.hide_all)
+        manager.show_notification(self.event(id='n1'))
+        manager.show_notification(self.event(id='status1', category='status',
+                                             kind='session.paused'))
+        reply = manager.reply_cards[0]
+        toast = manager.toasts[0]
+        self.assertEqual(reply.x() + reply.width(),
+                         toast.x() + toast.width())
+        self.assertLess(reply.y(), toast.y())
+
     def test_manager_stacks_replies_fifo_and_keeps_toasts_below(self):
         manager = popup.PopupManager()
         self.addCleanup(manager.hide_all)

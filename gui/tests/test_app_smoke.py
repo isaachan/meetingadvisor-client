@@ -133,7 +133,7 @@ class AppSmokeTests(unittest.TestCase):
         self.client.notifications_payload = {
             'notifications': [paused_event], 'next_cursor': 'c1'}
         self.controller.do_poll_notifications()
-        self.assertIsNone(self.window.popup_manager.reply_card)
+        self.assertEqual(self.window.popup_manager.reply_cards, [])
         self.assertTrue(self.controller.notification_store.is_seen('n1'))
         menu_texts = [action.text()
                       for action in self.window.tray.menu.actions()]
@@ -149,8 +149,9 @@ class AppSmokeTests(unittest.TestCase):
         self.client.notifications_payload = {
             'notifications': [reply], 'next_cursor': 'c2'}
         self.controller.do_poll_notifications()
-        self.assertIsNotNone(self.window.popup_manager.reply_card)
-        self.assertEqual(self.window.popup_manager.reply_card.notification['id'], 'n2')
+        self.assertEqual(
+            [card.notification['id']
+             for card in self.window.popup_manager.reply_cards], ['n2'])
 
     def test_auto_start_registration_failure_keeps_preference_and_settings(self):
         self.login_with_stored_token()

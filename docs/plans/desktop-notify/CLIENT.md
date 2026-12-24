@@ -36,12 +36,12 @@
 
 | 事件（服务端 `popup` 已综合类别/phase/时效） | 展示 |
 |---|---|
-| `popup=true` 且 `category=reply` | 贴边常驻卡片（见 §2.3），直到用户关闭或被下一条 reply 替换 |
+| `popup=true` 且 `category=reply` | 贴边常驻卡片（见 §2.3），各自手动关闭；多条并存（FIFO，旧上新下），上限 4 条，超出或屏高不足时收起最旧的，保证最新一条完整可见 |
 | `popup=true` 且非 reply（`status` / `notice`，含 `authorization.notice`） | 自动消失 toast（建议 8–10s），不抢焦点 |
 | `popup=false`（订阅审批、`operation.*`、过期/非 running 的 reply 等） | 不弹窗，仅写入通知历史 |
 
 - 客户端本地“暂停弹出”开关开启时：所有事件都不弹窗，但仍更新通知历史与游标。
-- 多条状态 toast 同时到达时：可堆叠或替换，不得遮挡到无法关闭/无法点击下方控件；至少保证最新一条完整可见。
+- 多条状态 toast 同时到达时：可堆叠或替换，不得遮挡到无法关闭/无法点击下方控件；至少保证最新一条完整可见（当前最多 3 条、9s 自动消失）。
 - 点击弹窗主体（非关闭按钮）：把会参谋主窗口带到前台（复用现有托盘恢复/置顶逻辑）；窗口是 non-activating 的，需显式激活应用，保证第一次点击就生效。
 - 关闭按钮：reply 卡片**必须可手动关闭**；状态 toast 也应可关闭（悬停或常驻小叉）。关闭仅影响该卡片，不影响历史记录。
 - 渲染：直接显示服务端返回的 `text`（纯文本，保留换行），**不做 Markdown 解析或文案拼接**；长文本限制卡片最大高度，内部滚动或截断省略，不能撑满屏幕；标题优先显示 `title`，缺省用 `meeting_no`，都没有则不显示标题行。
@@ -52,8 +52,8 @@
 参考验证过的 PoC：`studies/desktop-popup-poc/poc.py`（本仓），结论见 §4。
 
 - 形态：
-  - **reply 卡片**：屏幕右上角（避开菜单栏/刘海）、固定宽度约 420–460px、可随内容长高到上限；无边框圆角、半透明深色底；带关闭按钮。常驻，不自动消失。
-  - **状态 toast**：同样位于右上角，在 reply 卡片下方依次排布，自动消失，不抢占焦点。
+  - **reply 卡片**：屏幕右上角（避开菜单栏/刘海）、固定宽度约 420–460px、可随内容长高到上限；无边框圆角、半透明深色底 + 蓝色强调描边、常规字号；带关闭按钮。常驻，不自动消失。
+  - **状态 toast**：同样位于右上角，在 reply 卡片下方依次排布，自动消失，不抢占焦点；更窄更矮、小字号、中性半透明底，左侧按状态类型显示色点。
 - 不抢焦点：窗口必须 non-activating；用户在飞书会议里打字/操作时焦点不能被夺走；点击卡片时按 §2.2 聚焦客户端（这是用户主动点击，允许激活）。
 - 跨 Space / 全屏可见（macOS 实测结论）：仅 Qt 的 `WindowStaysOnTopHint` / `Qt.Tool` 不够，必须设置原生 NSWindow 属性。已验证可用组合（macOS 26.6.2，飞书会议全屏保持在最上层且跟随 Space）：
   - Qt：`FramelessWindowHint | WindowStaysOnTopHint | Tool`、`WA_ShowWithoutActivating`、`WA_MacAlwaysShowToolWindow`、`WA_TranslucentBackground`；
@@ -157,7 +157,7 @@ PoC 脚本：本仓 `studies/desktop-popup-poc/poc.py`（用 `~/code/meetingadvi
 
 真机验收（macOS，需真实飞书会议全屏）：
 
-1. 一场会议要求下，模型 reply 到达后约 ≤10s 内右上角出现贴边卡片；内容为服务端 `text` 原文；关闭按钮首次点击即生效；新 reply 到达替换旧内容。
+1. 一场会议要求下，模型 reply 到达后约 ≤10s 内右上角出现贴边卡片；内容为服务端 `text` 原文；关闭按钮首次点击即生效；新 reply 到达后旧 reply 保留、按 FIFO 排布（最多 4 条），最新一条完整可见。
 2. 会议进行中切换其他 Space、把飞书会议全屏、全屏下打字：卡片始终可见、焦点不被抢走、输入不受影响；首次点击卡片主体即能把主窗口带到前台（不得需要先点一次激活）。
 3. 状态变更（如 `session.paused/running/ended`、`auto_online.created`、`authorization.notice`）显示自动消失 toast，点击后会把会参谋主窗口带到前台。
 4. 订阅申请/操作结果类通知不弹窗，但出现在“最近通知”中。

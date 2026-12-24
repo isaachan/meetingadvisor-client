@@ -17,6 +17,7 @@ MARGIN = 24
 SPACING = 12
 BODY_MAX_HEIGHT = CARD_MAX_HEIGHT - 78
 MAX_TOASTS = 3
+MAX_REPLIES = 4
 NATIVE_REAPPLY_MS = 1000
 
 CARD_STYLE = '''
@@ -26,6 +27,23 @@ CARD_STYLE = '''
         border-radius: 12px;
     }
 '''
+
+
+def fit_newest_first(heights: list[int], budget: int, *,
+                     keep_newest: bool = True) -> tuple[int, int]:
+    """Count the trailing cards that fit, prioritising the newest one."""
+    kept = 0
+    used = 0
+    for height in reversed(heights):
+        gap = SPACING if kept else 0
+        if kept:
+            if used + gap + height > budget:
+                break
+        elif not keep_newest and height > budget:
+            break
+        used += gap + height
+        kept += 1
+    return kept, used
 
 
 def _configure_native(widget: QWidget, *, reapply: bool = False) -> bool:
@@ -177,13 +195,13 @@ class PopupCard(QWidget):
 
 
 class PopupManager(QObject):
-    """Places the reply card and toasts at the active screen's top-right."""
+    """Places reply cards and toasts at the active screen's top-right."""
 
     activated = Signal()
 
     def __init__(self, parent: QObject | None = None):
         super().__init__(parent)
-        self.reply_card: PopupCard | None = None
+        self.reply_cards: list[PopupCard] = []
         self.toasts: list[PopupCard] = []
         self._reposition_timer = QTimer(self)
         self._reposition_timer.setInterval(500)
@@ -198,24 +216,18 @@ class PopupManager(QObject):
             self._show_toast(event)
 
     def _show_reply(self, event: dict[str, Any]) -> None:
-        old = self.reply_card
-        self.reply_card = None
-        if old is not None:
-            old.dismiss()
-            old.deleteLater()
         card = PopupCard(event, persistent=True)
         card.activated.connect(self._on_activated)
         card.closed.connect(self._on_card_closed)
-        self.reply_card = card
+        self.reply_cards.append(card)
+        while len(self.reply_cards) > MAX_REPLIES:
+            self._drop_card(self.reply_cards[0])
         card.show()
         self._layout()
 
     def _show_toast(self, event: dict[str, Any]) -> None:
         while len(self.toasts) >= MAX_TOASTS:
-            oldest = self.toasts[0]
-            self.toasts.remove(oldest)
-            oldest.dismiss()
-            oldest.deleteLater()
+            self._drop_card(self.toasts[0])
         card = PopupCard(event, persistent=False)
         card.activated.connect(self._on_activated)
         card.closed.connect(self._on_card_closed)
@@ -226,21 +238,35 @@ class PopupManager(QObject):
     def _on_activated(self) -> None:
         self.activated.emit()
 
-    def _on_card_closed(self, card: PopupCard) -> None:
-        if card is self.reply_card:
-            self.reply_card = None
+    def _drop_card(self, card: PopupCard) -> None:
+        present = False
+        if card in self.reply_cards:
+            self.reply_cards.remove(card)
+            present = True
         if card in self.toasts:
             self.toasts.remove(card)
-        if self.reply_card is None and not self.toasts:
-            self._reposition_timer.stop()
-        else:
-            self._layout()
+            present = True
+        if not present:
+            return
+        card.dismiss()
         card.deleteLater()
 
+    def _on_card_closed(self, card: PopupCard) -> None:
+        removed = False
+        if card in self.reply_cards:
+            self.reply_cards.remove(card)
+            removed = True
+        if card in self.toasts:
+            self.toasts.remove(card)
+            removed = True
+        card.deleteLater()
+        if not self.reply_cards and not self.toasts:
+            self._reposition_timer.stop()
+        elif removed:
+            self._layout()
+
     def _layout(self) -> None:
-        windows = [window for window in ([self.reply_card] + self.toasts)
-                   if window is not None]
-        if not windows:
+        if not self.reply_cards and not self.toasts:
             self._reposition_timer.stop()
             return
         screen = QApplication.screenAt(QCursor.pos()) or \
@@ -248,9 +274,28 @@ class PopupManager(QObject):
         if screen is None:
             return
         geometry = screen.availableGeometry()
-        y = geometry.y() + MARGIN
+        budget = max(geometry.height() - 2 * MARGIN, 0)
+        windows = [*self.reply_cards, *self.toasts]
         for window in windows:
             window._refresh_size()
+        reply_count, reply_used = fit_newest_first(
+            [card.height() for card in self.reply_cards], budget)
+        for card in self.reply_cards[:len(self.reply_cards) - reply_count]:
+            self._drop_card(card)
+        toast_budget = budget - reply_used
+        if reply_count and self.toasts:
+            toast_budget -= SPACING
+        toast_count, _ = fit_newest_first(
+            [card.height() for card in self.toasts], max(toast_budget, 0),
+            keep_newest=False)
+        for card in self.toasts[:len(self.toasts) - toast_count]:
+            self._drop_card(card)
+        windows = [*self.reply_cards, *self.toasts]
+        if not windows:
+            self._reposition_timer.stop()
+            return
+        y = geometry.y() + MARGIN
+        for window in windows:
             x = geometry.x() + geometry.width() - window.width() - MARGIN
             window.move(x, y)
             y += window.height() + SPACING
@@ -258,10 +303,10 @@ class PopupManager(QObject):
             self._reposition_timer.start()
 
     def hide_all(self) -> None:
-        for card in [self.reply_card, *self.toasts]:
-            if card is not None:
-                card.dismiss()
-                card.deleteLater()
-        self.reply_card = None
+        cards = [*self.reply_cards, *self.toasts]
+        self.reply_cards = []
         self.toasts = []
         self._reposition_timer.stop()
+        for card in cards:
+            card.dismiss()
+            card.deleteLater()

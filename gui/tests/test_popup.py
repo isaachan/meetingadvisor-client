@@ -1,6 +1,7 @@
 """Desktop popup card/toast behavior (offscreen Qt)."""
 import os
 import unittest
+from unittest.mock import patch
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
@@ -103,26 +104,68 @@ class PopupTests(unittest.TestCase):
         card.dismiss()
         self.assertFalse(card._timer.isActive())
 
-    def test_manager_replaces_reply_and_stacks_toasts(self):
+    def test_manager_stacks_replies_fifo_and_keeps_toasts_below(self):
         manager = popup.PopupManager()
         self.addCleanup(manager.hide_all)
-        manager.show_notification(self.event(id='n1'))
-        first = manager.reply_card
-        self.assertIsNotNone(first)
+        manager.show_notification(self.event(id='n1', text='第一条'))
+        first = manager.reply_cards[0]
         manager.show_notification(self.event(id='n2', text='新 reply'))
-        self.assertIsNot(manager.reply_card, first)
-        self.assertEqual(manager.reply_card.notification['id'], 'n2')
+        self.assertEqual([card.notification['id']
+                          for card in manager.reply_cards], ['n1', 'n2'])
+        self.assertIs(manager.reply_cards[0], first)
         manager.show_notification(self.event(id='status1', category='status',
                                              kind='session.paused'))
         manager.show_notification(self.event(id='status2', category='notice',
                                              kind='auto_online.created'))
         self.assertEqual(len(manager.toasts), 2)
+        self.assertLess(manager.reply_cards[0].y(),
+                        manager.reply_cards[1].y())
+        self.assertLess(manager.reply_cards[1].y(), manager.toasts[0].y())
         self.assertLess(manager.toasts[0].y(), manager.toasts[1].y())
-        self.assertLess(manager.reply_card.y(), manager.toasts[0].y())
-        manager.hide_all()
-        self.assertIsNone(manager.reply_card)
-        self.assertEqual(manager.toasts, [])
+        screen = (popup.QApplication.screenAt(popup.QCursor.pos()) or
+                  popup.QApplication.primaryScreen()).availableGeometry()
+        newest = manager.reply_cards[-1]
+        self.assertLessEqual(newest.y() + newest.height(), screen.bottom())
 
+    def test_manager_caps_replies_at_max_and_drops_oldest(self):
+        manager = popup.PopupManager()
+        self.addCleanup(manager.hide_all)
+        for index in range(popup.MAX_REPLIES + 2):
+            manager.show_notification(self.event(id=f'n{index}'))
+        self.assertEqual(
+            [card.notification['id'] for card in manager.reply_cards],
+            [f'n{index}' for index in range(2, popup.MAX_REPLIES + 2)])
+
+    def test_closing_one_reply_keeps_the_others(self):
+        manager = popup.PopupManager()
+        self.addCleanup(manager.hide_all)
+        for index in range(3):
+            manager.show_notification(self.event(id=f'n{index}'))
+        middle = manager.reply_cards[1]
+        middle.close_button.click()
+        self.assertEqual([card.notification['id']
+                          for card in manager.reply_cards], ['n0', 'n2'])
+
+    def test_fit_newest_first_prefers_newest_cards(self):
+        heights = [100, 100, 100]
+        self.assertEqual(popup.fit_newest_first(heights, 500), (3, 324))
+        self.assertEqual(popup.fit_newest_first(heights, 250), (2, 212))
+        self.assertEqual(popup.fit_newest_first(heights, 50), (1, 100))
+        self.assertEqual(popup.fit_newest_first(heights, 50,
+                                                keep_newest=False), (0, 0))
+
+    def test_layout_drops_oldest_replies_when_screen_budget_is_short(self):
+        manager = popup.PopupManager()
+        self.addCleanup(manager.hide_all)
+        for index in range(3):
+            manager.show_notification(self.event(id=f'n{index}'))
+        with patch.object(popup, 'MARGIN', 10000):
+            manager._layout()
+        self.assertEqual([card.notification['id']
+                          for card in manager.reply_cards], ['n2'])
+        manager.hide_all()
+        self.assertEqual(manager.reply_cards, [])
+        self.assertEqual(manager.toasts, [])
 
 if __name__ == '__main__':
     unittest.main()

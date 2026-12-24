@@ -88,11 +88,16 @@ func accessibilitySample() -> (Bool?, String, Bool) {
     return (nil, foundMeeting ? "未找到可用的麦克风按钮" : "未找到飞书会议窗口", foundMeeting)
 }
 
-// A visible mute signal always closes the gate. AX alone cannot open it: Feishu
-// may expose an unrelated participant control while hiding the local mic.
-func reconciledMute(_ ax: Bool?, _ icon: Bool?) -> Bool? {
+// A visible mute signal always closes the gate. AX alone cannot open it while
+// the meeting window is visible: Feishu may expose an unrelated participant
+// control while hiding the local mic. When the meeting window itself is off
+// screen (minimized, hidden or on another Space), the icon cannot be sampled;
+// there AX may confirm an unmuted meeting window instead.
+func reconciledMute(_ ax: Bool?, _ icon: Bool?, axMeeting: Bool = false,
+                    offscreen: Bool = false) -> Bool? {
     if ax == true || icon == true { return true }
     if icon == false { return false }
+    if ax == false && axMeeting && offscreen { return false }
     return nil
 }
 
@@ -226,7 +231,14 @@ func toolbarFixture(_ kind: String) -> CGImage? {
     return context?.makeImage()
 }
 
-func visualSample() async -> (Bool?, String, Bool) {
+struct VisualSample {
+    let muted: Bool?
+    let detail: String
+    let inMeeting: Bool
+    let offscreen: Bool
+}
+
+func visualSample() async -> VisualSample {
     do {
         let content = try await SCShareableContent.excludingDesktopWindows(
             false, onScreenWindowsOnly: true)
@@ -248,17 +260,26 @@ func visualSample() async -> (Bool?, String, Bool) {
             guard let state = toolbarMute(image, scale: scale, compact: compact,
                                           frameWidth: window.frame.width) else { continue }
             if let previous = observed, previous != state {
-                return (nil, "多个会议窗口的麦克风图标状态不一致", true)
+                return VisualSample(muted: nil, detail: "多个会议窗口的麦克风图标状态不一致",
+                                    inMeeting: true, offscreen: false)
             }
             observed = state
         }
         if let state = observed {
-            return (state, state ? "红色划线麦克风图标" : "未静音麦克风图标", true)
+            return VisualSample(muted: state,
+                                detail: state ? "红色划线麦克风图标" : "未静音麦克风图标",
+                                inMeeting: true, offscreen: false)
         }
-        return (nil, windows.isEmpty ? "未找到屏幕上的飞书会议窗口" : "未识别到麦克风图标",
-                !windows.isEmpty)
+        if windows.isEmpty {
+            return VisualSample(muted: nil, detail: "未找到屏幕上的飞书会议窗口",
+                                inMeeting: false, offscreen: true)
+        }
+        return VisualSample(muted: nil, detail: "未识别到麦克风图标",
+                            inMeeting: true, offscreen: false)
     } catch {
-        return (nil, "会议窗口截图不可用：\(error.localizedDescription)", false)
+        return VisualSample(muted: nil,
+                            detail: "会议窗口截图不可用：\(error.localizedDescription)",
+                            inMeeting: false, offscreen: false)
     }
 }
 
@@ -266,17 +287,22 @@ func sample() async -> [String: Any] {
     let (axMuted, axDetail, axMeeting) = accessibilitySample()
     // A confirmed mute needs no screenshot. An apparent unmute does: the AX
     // tree can expose another meeting control before the currently visible one.
-    let (iconMuted, iconDetail, iconMeeting): (Bool?, String, Bool) = axMuted == true
-        ? (nil, "skipped", false) : await visualSample()
-    if let muted = reconciledMute(axMuted, iconMuted) {
+    let icon = axMuted == true
+        ? VisualSample(muted: nil, detail: "skipped", inMeeting: false, offscreen: false)
+        : await visualSample()
+    let viaOffscreenAX = icon.muted == nil && axMuted == false && axMeeting && icon.offscreen
+    if let muted = reconciledMute(axMuted, icon.muted, axMeeting: axMeeting,
+                                  offscreen: icon.offscreen) {
+        let note = viaOffscreenAX ? "（窗口不在屏幕，按 AX 开麦读数）" : ""
         return ["muted": muted, "source": "meeting_state",
-                "detail": "AX: \(axDetail); icon: \(iconDetail)", "in_meeting": true,
+                "detail": "AX: \(axDetail); icon: \(icon.detail)\(note)",
+                "in_meeting": true,
                 "ax_muted": axMuted as Any? ?? NSNull(),
-                "icon_muted": iconMuted as Any? ?? NSNull()]
+                "icon_muted": icon.muted as Any? ?? NSNull()]
     }
-    let inMeeting = axMeeting || iconMeeting
+    let inMeeting = axMeeting || icon.inMeeting
     return ["muted": NSNull(), "source": inMeeting ? "unknown" : "none",
-            "detail": inMeeting ? iconDetail : axDetail + "；" + iconDetail,
+            "detail": inMeeting ? icon.detail : axDetail + "；" + icon.detail,
             "in_meeting": inMeeting]
 }
 
@@ -291,14 +317,20 @@ struct HelperMain {
             }
             return
         }
-        if CommandLine.arguments.count == 4 && CommandLine.arguments[1] == "--check-decision" {
+        if (CommandLine.arguments.count == 4 || CommandLine.arguments.count == 6)
+            && CommandLine.arguments[1] == "--check-decision" {
             func parse(_ value: String) -> Bool? {
                 if value == "true" { return true }
                 if value == "false" { return false }
                 return nil
             }
+            let axMeeting = CommandLine.arguments.count == 6
+                && CommandLine.arguments[4] == "true"
+            let offscreen = CommandLine.arguments.count == 6
+                && CommandLine.arguments[5] == "true"
             let result = reconciledMute(parse(CommandLine.arguments[2]),
-                                        parse(CommandLine.arguments[3]))
+                                        parse(CommandLine.arguments[3]),
+                                        axMeeting: axMeeting, offscreen: offscreen)
             print(result.map(String.init) ?? "unknown")
             return
         }

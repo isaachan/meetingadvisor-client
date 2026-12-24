@@ -8,7 +8,7 @@ TARGET = 'arm64-apple-macosx12.3'
 
 
 def compose_mute(source: str, adapter: str) -> str:
-    start = 'func visualSample() async -> (Bool?, String, Bool) {'
+    start = 'func visualSample() async -> VisualSample {'
     end = 'func sample() async -> [String: Any] {'
     if source.count(start) != 1 or source.count(end) != 1:
         raise ValueError('Shared mute helper changed: review Monterey adapter before building')

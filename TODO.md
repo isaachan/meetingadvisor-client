@@ -1,5 +1,6 @@
 # 待办
 
+- [x] **T97 · 修复 macOS 飞书会议窗口最小化导致 mic 状态卡未知**：`cf5de92` 后 `reconciledMute` 只接受截图图标作为开麦证据，飞书会议窗口最小化/隐藏/切到其他 Space 时截图找不到窗口，AX 开麦读数被拒，门控持续 `unknown` 关流并显示灰 mic；Swift helper 的 `visualSample` 区分“窗口不在屏幕”，仅在 AX 确认会议窗口且读到开麦、同时屏幕无会议窗口时按 AX 放行，窗口在屏幕但图标未识别/截图失败仍保持 fail-closed；同步 Monterey 兼容 adapter 与决策回归；recorder 单测、ruff/pyright 通过。
 - [x] **T96 · 记录 Windows 静音检测日志与后续诊断方法**：新增 `docs/plans/2026-12-23-windows-mic-mute-diagnosis.md`，记录 2026-12-23 双路重复字幕事故的时间线/根因、`mic state` 日志字段（`detector`/`detail`/`real_samples` 等）、本地 wav 与服务端 `stt final` 核对方式及后续排查步骤；`recorder/README.md` 增加指引。本轮仅文档变更。
 - [x] **T95 · 修复 Windows 麦克风静音检测误读他人图标并补齐诊断日志**：`participant_view` 全局兜底会取会议窗口内任意参会者的麦克风图标，主持人静音时误判为开麦导致 mic 与 loopback 双路上传、重复字幕；移除全局 `participant_view`/`small_window` 兜底，只允许本机行或带本机名称祖先的图标，并在日志 detail 中记录匹配到的行/图标及未命中时的候选诊断；recorder 88 项单测、ruff/pyright 通过。
 - [x] **T94 · 修复 self-hosted macOS 上 quality 的 Python 安装**（2026-12-23）：`actions/setup-python@v5` 在 macOS 硬编码工具目录 `/Users/runner/hostedtoolcache`，self-hosted runner 无权限；`quality.yml` 托管 runner 保留 setup-python，self-hosted 改为用本机预装 `python3.11`/`python3.14` 在 `$RUNNER_TEMP` 建 venv 并写入 `GITHUB_PATH`；`gui-release.yml` 的 `build-macos` 移除 setup-python，改为校验预装 `python3.11`。

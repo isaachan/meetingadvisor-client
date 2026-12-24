@@ -23,10 +23,14 @@ class HelperTests(unittest.TestCase):
         binary = COMPAT / 'build/helpers/monterey_mute'
         if not binary.exists():
             self.skipTest('compile helpers before native fixtures')
-        for ax, icon, expected in [('false', 'false', 'false'), ('true', 'false', 'true'),
-                                   ('false', 'unknown', 'unknown'), ('unknown', 'true', 'true')]:
-            with self.subTest(ax=ax, icon=icon):
-                result = subprocess.check_output([str(binary), '--check-decision', ax, icon], text=True)
+        for inputs, expected in [(('false', 'false'), 'false'), (('true', 'false'), 'true'),
+                                 (('false', 'unknown'), 'unknown'),
+                                 (('unknown', 'true'), 'true'),
+                                 (('false', 'unknown', 'true', 'true'), 'false'),
+                                 (('false', 'unknown', 'true', 'false'), 'unknown')]:
+            with self.subTest(inputs=inputs):
+                result = subprocess.check_output(
+                    [str(binary), '--check-decision', *inputs], text=True)
                 self.assertEqual(result.strip(), expected)
         for fixture, expected in [('muted', 'true'), ('unmuted', 'false'), ('no-camera', 'unknown'),
                                   ('green-100', 'false'), ('compact-green-75', 'false'),

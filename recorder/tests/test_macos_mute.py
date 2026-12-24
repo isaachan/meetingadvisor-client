@@ -81,7 +81,13 @@ class MacMuteDetectorTests(unittest.TestCase):
                  (('false', 'false'), 'false'),
                  (('false', 'unknown'), 'unknown'),
                  (('unknown', 'false'), 'false'),
-                 (('unknown', 'unknown'), 'unknown')]
+                 (('unknown', 'unknown'), 'unknown'),
+                 (('false', 'unknown', 'true', 'true'), 'false'),
+                 (('false', 'unknown', 'false', 'true'), 'unknown'),
+                 (('false', 'unknown', 'true', 'false'), 'unknown'),
+                 (('true', 'unknown', 'true', 'true'), 'true'),
+                 (('unknown', 'unknown', 'true', 'true'), 'unknown'),
+                 (('false', 'true', 'true', 'true'), 'true')]
         for inputs, expected in cases:
             with self.subTest(inputs=inputs):
                 output = subprocess.check_output(

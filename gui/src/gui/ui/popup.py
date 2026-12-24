@@ -347,15 +347,22 @@ class PopupManager(QObject):
         windows = [*self.reply_cards, *self.toasts]
         for window in windows:
             window._refresh_size()
+        toast_heights = [card.height() for card in self.toasts]
+        reply_budget = budget
+        if toast_heights:
+            reply_budget -= toast_heights[-1]
+            if self.reply_cards:
+                reply_budget -= SPACING
         reply_count, reply_used = fit_newest_first(
-            [card.height() for card in self.reply_cards], budget)
+            [card.height() for card in self.reply_cards],
+            max(reply_budget, 0))
         for card in self.reply_cards[:len(self.reply_cards) - reply_count]:
             self._drop_card(card)
         toast_budget = budget - reply_used
         if reply_count and self.toasts:
             toast_budget -= SPACING
         toast_count, _ = fit_newest_first(
-            [card.height() for card in self.toasts], max(toast_budget, 0),
+            toast_heights, max(toast_budget, 0),
             keep_newest=False)
         for card in self.toasts[:len(self.toasts) - toast_count]:
             self._drop_card(card)

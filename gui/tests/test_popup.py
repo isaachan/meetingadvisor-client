@@ -7,7 +7,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 try:
     import PySide6  # noqa: F401
-    from PySide6.QtCore import Qt
+    from PySide6.QtCore import QRect, Qt
     from PySide6.QtWidgets import QApplication
     PYSIDE_READY = True
 except ImportError:
@@ -196,6 +196,36 @@ class PopupTests(unittest.TestCase):
         middle.close_button.click()
         self.assertEqual([card.notification['id']
                           for card in manager.reply_cards], ['n0', 'n2'])
+
+    def test_toast_keeps_a_slot_when_replies_fill_the_screen(self):
+        class FakeScreen:
+            def __init__(self, rect):
+                self.rect = rect
+
+            def availableGeometry(self):
+                return self.rect
+
+        screen = FakeScreen(QRect(0, 0, 1200, 4000))
+        manager = popup.PopupManager()
+        self.addCleanup(manager.hide_all)
+        with patch.object(popup.QApplication, 'screenAt', return_value=screen):
+            for index in range(popup.MAX_REPLIES):
+                manager.show_notification(self.event(
+                    id=f'n{index}', text=f'第 {index} 条 reply'))
+            manager.show_notification(self.event(
+                id='status1', category='status', kind='session.running',
+                text='会议状态变化'))
+            self.assertEqual(len(manager.reply_cards), popup.MAX_REPLIES)
+            self.assertEqual(len(manager.toasts), 1)
+            reply_total = sum(card.height() for card in manager.reply_cards)
+            reply_total += popup.SPACING * (len(manager.reply_cards) - 1)
+            screen.rect = QRect(0, 0, 1200,
+                                reply_total + 2 * popup.MARGIN + 1)
+            manager._layout()
+            self.assertEqual(len(manager.toasts), 1)
+            self.assertLess(len(manager.reply_cards), popup.MAX_REPLIES)
+            self.assertEqual(manager.reply_cards[-1].notification['id'],
+                             f'n{popup.MAX_REPLIES - 1}')
 
     def test_fit_newest_first_prefers_newest_cards(self):
         heights = [100, 100, 100]

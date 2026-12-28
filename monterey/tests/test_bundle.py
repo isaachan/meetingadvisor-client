@@ -33,7 +33,8 @@ class BundleTests(unittest.TestCase):
         (self.contents / 'MacOS').mkdir(parents=True)
         (self.contents / 'Info.plist').write_bytes(plistlib.dumps({
             'LSMinimumSystemVersion': '12.3',
-            'CFBundleIdentifier': 'com.nioint.meetingadvisor.monterey'}))
+            'CFBundleIdentifier': 'com.nioint.meetingadvisor.monterey',
+            'LSUIElement': True}))
         self.executable = self.contents / 'MacOS/app'
 
     def test_valid_arm64_bundle_and_report(self):
@@ -98,3 +99,18 @@ class BundleTests(unittest.TestCase):
         self.executable.write_bytes(binary()[:35])
         with self.assertRaisesRegex(ValueError, 'Truncated'):
             check(self.app)
+
+    def test_bundle_must_hide_dock_icon(self):
+        self.executable.write_bytes(binary())
+        path = self.contents / 'Info.plist'
+        info = plistlib.loads(path.read_bytes())
+        for value in (None, False):
+            with self.subTest(value=value):
+                data = dict(info)
+                if value is None:
+                    data.pop('LSUIElement', None)
+                else:
+                    data['LSUIElement'] = value
+                path.write_bytes(plistlib.dumps(data))
+                with self.assertRaisesRegex(ValueError, 'LSUIElement'):
+                    check(self.app)

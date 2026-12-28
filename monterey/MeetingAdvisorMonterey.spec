@@ -38,6 +38,7 @@ app = BUNDLE(coll, name='MeetingAdvisorMonterey.app',
              bundle_identifier='com.nioint.meetingadvisor.monterey', version=VERSION,
              info_plist={
                  'CFBundleDisplayName': '会参谋 · Monterey',
+                 'LSUIElement': True,
                  'CFBundleShortVersionString': VERSION,
                  'CFBundleVersion': VERSION,
                  'LSMinimumSystemVersion': '12.3',

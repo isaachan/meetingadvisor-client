@@ -1,5 +1,6 @@
 # 待办
 
+- [x] **T101 · macOS 客户端包隐藏 Dock 图标**（2026-12-28）：标准 macOS 与 Monterey 两个包的 Info.plist 增加 `LSUIElement=true`，仅作为菜单栏/托盘应用启动，不显示 Dock 图标与 Cmd-Tab 入口；两个包的 `check_bundle` 强制校验该项并补回归；对应包单测通过。
 - [x] **T100 · 修复 reply 占满屏时 toast 不显示**（2026-12-24）：4 条 reply 占满屏高后 toast 无剩余空间被直接丢弃；改为布局前先为最新 toast 预留高度（含间距），在此预算内按 newest-first 裁剪最旧 reply，再在剩余空间排布 toast，保证最新 reply 与最新 toast 都完整可见；新增屏高受限回归，GUI 单测、ruff、pyright 通过。
 - [x] **T99 · 区分 reply 卡片与 toast 的外观**（2026-12-24）：见[计划](docs/plans/2026-12-24-popup-reply-toast.md)。reply 卡使用 440px 深色底 + 蓝色强调描边与常规字号；toast 改为 360px 更矮更轻的中性半透明底、小字号与更小正文上限，并按 kind 显示状态色点（running 绿 / paused 等橙 / ended 灰 / auto_online 蓝 / 失败红 / authorization 黄 / 未知灰）；新增外观与色点回归，GUI 全量单测、ruff、pyright 通过。
 - [x] **T98 · 弹窗 reply 多条并存与自动消失保持**（2026-12-24）：见[计划](docs/plans/2026-12-24-popup-reply-toast.md)。reply 改为 FIFO 多条常驻卡、上限 4 条、各自手动关闭，布局按 newest-first 预算裁剪最旧并保证最新完整可见；toast 保持 9s 自动消失与可关闭；更新 CLIENT 文档、弹窗与应用烟测回归。

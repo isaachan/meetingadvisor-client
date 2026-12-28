@@ -67,6 +67,8 @@ def check(app: Path, *, version: str | None = None):
         raise ValueError('LSMinimumSystemVersion must be 15.0')
     if info.get('CFBundleIdentifier') != 'com.nioint.meetingadvisor':
         raise ValueError('Unexpected standard bundle identifier')
+    if info.get('LSUIElement') is not True:
+        raise ValueError('LSUIElement must be true to hide the Dock icon')
     if version is not None:
         for key in ('CFBundleShortVersionString', 'CFBundleVersion'):
             if info.get(key) != version:

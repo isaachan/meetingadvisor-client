@@ -32,7 +32,9 @@ class MacBundleTests(unittest.TestCase):
         self.contents = self.app / 'Contents'
         (self.contents / 'MacOS').mkdir(parents=True)
         (self.contents / 'Info.plist').write_bytes(plistlib.dumps({
-            'LSMinimumSystemVersion': '15.0', 'CFBundleIdentifier': 'com.nioint.meetingadvisor'}))
+            'LSMinimumSystemVersion': '15.0',
+            'CFBundleIdentifier': 'com.nioint.meetingadvisor',
+            'LSUIElement': True}))
         self.executable = self.contents / 'MacOS/MeetingAdvisor'
         self.executable.write_bytes(binary())
 
@@ -98,3 +100,17 @@ class MacBundleTests(unittest.TestCase):
         (self.contents / 'Info.plist').write_bytes(plistlib.dumps({'LSMinimumSystemVersion': '26.0'}))
         with self.assertRaisesRegex(ValueError, 'LSMinimumSystemVersion'):
             checker.check(self.app)
+
+    def test_bundle_must_hide_dock_icon(self):
+        path = self.contents / 'Info.plist'
+        info = plistlib.loads(path.read_bytes())
+        for value in (None, False):
+            with self.subTest(value=value):
+                data = dict(info)
+                if value is None:
+                    data.pop('LSUIElement', None)
+                else:
+                    data['LSUIElement'] = value
+                path.write_bytes(plistlib.dumps(data))
+                with self.assertRaisesRegex(ValueError, 'LSUIElement'):
+                    checker.check(self.app)

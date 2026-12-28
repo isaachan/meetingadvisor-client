@@ -107,6 +107,11 @@ done
     "$app/Contents/Info.plist" 2>/dev/null || true
 /usr/libexec/PlistBuddy -c 'Add :CFBundleDisplayName string 会参谋' \
     "$app/Contents/Info.plist"
+# Menu-bar-only app: never show an app icon in the Dock or Cmd-Tab switcher.
+/usr/libexec/PlistBuddy -c 'Delete :LSUIElement' \
+    "$app/Contents/Info.plist" 2>/dev/null || true
+/usr/libexec/PlistBuddy -c 'Add :LSUIElement bool true' \
+    "$app/Contents/Info.plist"
 "$venv/bin/python" "$gui/macos/check_bundle.py" "$app" \
     --version "$version" \
     --report "$gui/dist/macos/compatibility-report.json"

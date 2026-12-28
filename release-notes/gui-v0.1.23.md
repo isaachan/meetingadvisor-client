@@ -43,7 +43,7 @@
 
 ## 验证
 
-- 本地测试：recorder / GUI / Monterey 的 ruff、pyright、unittest 结果待本次发版前核验。
+- 本地测试：recorder 88、GUI 303、Monterey 43 项单测通过；三个模块 ruff、pyright 与 SCK Swift helper 编译通过。
 - CI：`GUI release`（含 `quality` 门槛）结果待构建后核验。
 - 产物：sha256 校验、两个 macOS `codesign --verify --deep --strict` 结论待构建后核验。
 - e2e：未运行。

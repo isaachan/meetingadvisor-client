@@ -46,6 +46,10 @@ def configure_notification_window(widget, *, reapply: bool = False) -> bool:
     return False
 
 
+def configure_accessory_application() -> bool:
+    return False
+
+
 def activate_application() -> None:
     return None
 

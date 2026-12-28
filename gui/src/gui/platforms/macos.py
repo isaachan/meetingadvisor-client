@@ -21,6 +21,7 @@ MOVE_TO_ACTIVE_SPACE = 1 << 1
 STATIONARY = 1 << 4
 FULL_SCREEN_AUXILIARY = 1 << 8
 STATUS_WINDOW_LEVEL = 25
+ACCESSORY_ACTIVATION_POLICY = 1
 
 
 def popup_collection_behavior(behavior: int) -> int:
@@ -148,6 +149,24 @@ def configure_notification_window(widget, *, reapply: bool = False) -> bool:
         return True
     except Exception:  # noqa: BLE001 - popups must never break the client
         LOG.debug('cannot configure macOS notification window', exc_info=True)
+        return False
+
+
+def configure_accessory_application() -> bool:
+    """Hide the app from the Dock and Cmd-Tab; keep it in the menu bar only."""
+    if sys.platform != 'darwin':
+        return False
+    try:
+        objc = _objc()
+        app = objc.ptr(objc.cls('NSApplication'), 'sharedApplication')
+        if not app or not objc.responds(app, 'setActivationPolicy:'):
+            return False
+        objc.void_long(app, 'setActivationPolicy:', ACCESSORY_ACTIVATION_POLICY)
+        if not objc.responds(app, 'activationPolicy'):
+            return True
+        return objc.long(app, 'activationPolicy') == ACCESSORY_ACTIVATION_POLICY
+    except Exception:  # noqa: BLE001 - policy is best effort; bundle plist is authoritative
+        LOG.debug('cannot set macOS accessory activation policy', exc_info=True)
         return False
 
 

@@ -60,6 +60,11 @@ def configure_notification_window(widget, *, reapply: bool = False) -> bool:
     return _impl().configure_notification_window(widget, reapply=reapply)
 
 
+def configure_accessory_application() -> bool:
+    """Hide the Dock icon and keep the app in the tray/menu bar (macOS only)."""
+    return _impl().configure_accessory_application()
+
+
 def activate_application() -> None:
     """Bring the app to the foreground after a user popup click (macOS only)."""
     _impl().activate_application()

@@ -9,7 +9,7 @@ from typing import cast
 from PySide6.QtCore import QLockFile, Signal
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from gui import __version__, config
+from gui import __version__, config, platforms
 from gui.app import Controller, MainWindow
 from gui.auto_online import LocalMeetingPresence
 from gui.capture import CaptureJob
@@ -148,6 +148,7 @@ class MontereyWindow(MainWindow):
 
     def _open_preparation(self):
         self.preparation.show()
+        self._activate_foreground()
         self.preparation.raise_()
         self.preparation.activateWindow()
         self.preparation.inspect()
@@ -196,6 +197,7 @@ class MontereyWindow(MainWindow):
         self._required_notice.setStandardButtons(QMessageBox.StandardButton.Close)
         self._required_notice.finished.connect(self._clear_required_notice)
         self._required_notice.show()
+        self._activate_foreground()
 
     def _clear_required_notice(self, _result):
         self._required_notice = None
@@ -226,6 +228,8 @@ def run(*, smoke_report=None):
     from gui.logging_setup import setup_logging
     setup_logging(root / 'logs')
     app = QApplication(sys.argv[:1])
+    if platforms.configure_accessory_application():
+        LOG.info('running as macOS menu-bar app without Dock icon')
     app.setApplicationName('会参谋 · Monterey')
     app.setWindowIcon(brand_icon())
     if smoke_report is None and platform.mac_ver()[0].split('.')[0] != '12':
@@ -242,6 +246,7 @@ def run(*, smoke_report=None):
     controller = MontereyController(store)
     window = MontereyWindow(controller)
     window.show()
+    window._activate_foreground()
     if smoke_report is not None:
         app.processEvents()
         import PySide6

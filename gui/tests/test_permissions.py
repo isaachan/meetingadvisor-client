@@ -85,7 +85,6 @@ class PermissionsFlowTests(unittest.TestCase):
                       self.window._stats_timer, self.window._quit_timer,
                       self.window._update_timer, self.window.tray._retry_timer):
             timer.stop()
-        self.app.applicationStateChanged.disconnect(self.window._on_app_state)
         self.app.removeEventFilter(self.window)
         self.window.tray.tray.hide()
         self.window.close()

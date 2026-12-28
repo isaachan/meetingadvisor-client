@@ -93,7 +93,6 @@ class UIAndControllerTests(unittest.TestCase):
                       self.window._stats_timer, self.window._quit_timer,
                       self.window._update_timer, self.window.tray._retry_timer]:
             timer.stop()
-        self.app.applicationStateChanged.disconnect(self.window._on_app_state)
         self.app.removeEventFilter(self.window)
         self.window.tray.tray.hide()
         self.window.close()
@@ -139,6 +138,14 @@ class UIAndControllerTests(unittest.TestCase):
             self.controller.do_start_capture({'phase': 'running', 'recorder_command_args': {'session': 's'}})
         self.assertIsNone(self.controller.job)
         self.assertIn('确认音频路由', errors[0]['error'])
+
+    def test_preparation_activation_brings_window_forward(self):
+        with patch('gui.app.QApplication.platformName', return_value='cocoa'), \
+                patch('gui.app.platforms.activate_application') as activate, \
+                patch.object(self.window.preparation, 'inspect'):
+            self.window._open_preparation()
+        activate.assert_called_once_with()
+        self.window.preparation.hide()
 
     def test_pending_microphone_request_updates_asynchronously_and_blocks_finish(self):
         dialog = self.window.preparation

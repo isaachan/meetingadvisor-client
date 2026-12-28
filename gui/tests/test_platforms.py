@@ -57,6 +57,35 @@ class PlatformPolicyTests(unittest.TestCase):
             self.assertEqual(platforms.update_root(),
                              Path.home() / '.local/state/gui/updates')
 
+    def test_macos_configures_accessory_activation_policy(self):
+        from gui.platforms import macos
+
+        calls = []
+
+        class FakeObjC:
+            def cls(self, name):
+                return 1
+
+            def ptr(self, ptr, selector):
+                return 7
+
+            def responds(self, ptr, selector):
+                return True
+
+            def void_long(self, ptr, selector, value):
+                calls.append((selector, value))
+
+            def long(self, ptr, selector):
+                return macos.ACCESSORY_ACTIVATION_POLICY
+
+        with patch('gui.platforms.sys.platform', 'darwin'), \
+                patch.object(macos, '_OBJC', FakeObjC()):
+            self.assertTrue(platforms.configure_accessory_application())
+        self.assertEqual(calls, [('setActivationPolicy:',
+                                  macos.ACCESSORY_ACTIVATION_POLICY)])
+        with patch('gui.platforms.sys.platform', 'linux'):
+            self.assertFalse(platforms.configure_accessory_application())
+
     def test_macos_popup_collection_behavior_drops_move_to_active_space(self):
         from gui.platforms import macos
 

@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 from typing import cast
 
-from PySide6.QtCore import QEvent, QObject, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QEvent, QObject, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QDesktopServices
 from PySide6.QtWidgets import (QApplication, QFileDialog, QMainWindow,
                                QMessageBox, QStackedWidget)
@@ -686,7 +686,6 @@ class MainWindow(QMainWindow):
         if self._app is not None:
             self._app.setQuitOnLastWindowClosed(False)
             self._app.installEventFilter(self)
-            self._app.applicationStateChanged.connect(self._on_app_state)
 
         self.updater.available.connect(self._on_update_available)
         self.updater.progress.connect(self._on_update_progress)
@@ -771,6 +770,7 @@ class MainWindow(QMainWindow):
 
     def _open_permissions(self):
         if self.permissions_dialog is not None and self.controller.permissions is not None:
+            self._activate_foreground()
             self.permissions_dialog.present(dict(
                 self.controller.permissions.snapshot(),
                 screen_rejected=self.controller._screen_permission_rejected))
@@ -779,6 +779,7 @@ class MainWindow(QMainWindow):
         if self.controller.quitting or self.permissions_dialog is None:
             return
         self.dashboard_page.set_error('缺少系统权限，请完成授权')
+        self._activate_foreground()
         self.permissions_dialog.present(snapshot)
 
     def _permissions_ready(self):
@@ -832,24 +833,18 @@ class MainWindow(QMainWindow):
     def _on_notification_pause_changed(self, paused):
         self.settings_page.pause_notifications_checkbox.setChecked(paused)
 
+    def _activate_foreground(self):
+        if QApplication.platformName() == 'cocoa':
+            platforms.activate_application()
+
     def _show_from_tray(self):
         if self.controller.quitting:
             return
         self._hidden_to_tray = False
-        if QApplication.platformName() == 'cocoa':
-            platforms.activate_application()
+        self._activate_foreground()
         self.showNormal()
         self.activateWindow()
         self.raise_()
-
-    def _on_app_state(self, state):
-        # macOS：窗口隐藏后点 Dock 图标 / Cmd-Tab 回来时恢复窗口。
-        # Windows/其他托盘平台只从托盘恢复；在此自动显示会把最小化或
-        # 隐藏到托盘的窗口重新弹出来。
-        if (state == Qt.ApplicationState.ApplicationActive and
-                not platforms.minimize_to_tray() and
-                self._hidden_to_tray and not self.isVisible()):
-            self._show_from_tray()
 
     def _show_tray_hint_once(self):
         store = self.controller.store
@@ -1007,6 +1002,7 @@ class MainWindow(QMainWindow):
         dialog.finished.connect(lambda _code: self._clear_force_dialog(dialog))
         self._force_dialog = dialog
         dialog.show()
+        self._activate_foreground()
         dialog.raise_()
         dialog.activateWindow()
 
@@ -1037,6 +1033,7 @@ class MainWindow(QMainWindow):
             lambda _code: self._clear_recommended_dialog(dialog))
         self._recommended_dialog = dialog
         dialog.show()
+        self._activate_foreground()
 
     def _clear_recommended_dialog(self, dialog):
         if self._recommended_dialog is dialog:
@@ -1059,6 +1056,7 @@ class MainWindow(QMainWindow):
         dialog = DownloadDialog(decision.get('version', ''), parent=self)
         self._download_dialog = dialog
         dialog.show()
+        self._activate_foreground()
         if not self.updater.start_download(decision):
             self._close_download_dialog()
             QMessageBox.information(self, '更新', '更新任务正在进行，请稍候')
@@ -1298,6 +1296,7 @@ class MainWindow(QMainWindow):
             self.controller.token is not None and not self.controller.capturing)
         self.settings_page.show_error('')
         self.settings_dialog.show()
+        self._activate_foreground()
         self.settings_dialog.raise_()
         self.settings_dialog.activateWindow()
 
@@ -1359,6 +1358,8 @@ def run(argv=None):
     setup_logging()
     LOG.info('gui starting')
     app = QApplication(sys.argv if argv is None else argv)
+    if platforms.configure_accessory_application():
+        LOG.info('running as macOS menu-bar app without Dock icon')
     app.setWindowIcon(brand_icon())
     controller = Controller(config_mod.default_store(),
                             permissions=default_permissions(),
@@ -1369,6 +1370,7 @@ def run(argv=None):
         LOG.exception('failed to synchronize login startup registration')
     window = MainWindow(controller)
     window.show()
+    window._activate_foreground()
     controller.do_boot()
     code = app.exec()
     LOG.info('gui exited code=%s', code)

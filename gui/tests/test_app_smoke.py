@@ -10,7 +10,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 try:
     import PySide6  # noqa: F401
-    from PySide6.QtCore import QEvent, QObject, Qt, Signal
+    from PySide6.QtCore import QEvent, QObject, Signal
     from PySide6.QtWidgets import (QApplication, QLabel, QMessageBox,
                                    QPushButton)
     PYSIDE_READY = True
@@ -62,7 +62,6 @@ class AppSmokeTests(unittest.TestCase):
                       self.window._stats_timer, self.window._quit_timer,
                       self.window._update_timer, self.window.tray._retry_timer):
             timer.stop()
-        self.app.applicationStateChanged.disconnect(self.window._on_app_state)
         self.app.removeEventFilter(self.window)
         self.window.tray.tray.hide()
         self.window.close()
@@ -1057,9 +1056,6 @@ class AppSmokeTests(unittest.TestCase):
             self.app.processEvents()
             self.assertTrue(self.window.isMinimized())
             self.assertFalse(self.window._hidden_to_tray)
-            self.window._on_app_state(Qt.ApplicationState.ApplicationActive)
-            self.app.processEvents()
-            self.assertTrue(self.window.isMinimized())
             self.window._show_from_tray()
             self.app.processEvents()
             self.assertFalse(self.window.isMinimized())
@@ -1076,7 +1072,6 @@ class AppSmokeTests(unittest.TestCase):
             self.window.close()
             self.assertFalse(self.window.isVisible())
             self.assertTrue(self.window._hidden_to_tray)
-            self.window._on_app_state(Qt.ApplicationState.ApplicationActive)
             self.app.processEvents()
             self.assertFalse(self.window.isVisible())
             self.window._show_from_tray()
@@ -1101,9 +1096,6 @@ class AppSmokeTests(unittest.TestCase):
                 self.app.processEvents()
                 self.assertTrue(self.window.isMinimized())
                 self.assertFalse(self.window._hidden_to_tray)
-                self.window._on_app_state(Qt.ApplicationState.ApplicationActive)
-                self.app.processEvents()
-                self.assertTrue(self.window.isMinimized())
                 self.window._show_from_tray()
                 self.app.processEvents()
                 self.assertFalse(self.window.isMinimized())
@@ -1115,18 +1107,30 @@ class AppSmokeTests(unittest.TestCase):
                 self.assertFalse(job.stop_requested)
             ensure_tray.assert_not_called()
 
-    def test_hidden_capture_still_restores_when_app_activated(self):
+    def test_hidden_window_stays_hidden_when_opening_settings(self):
         self.login_with_stored_token()
-        self.controller.do_start_capture(self.client.sessions_payload['sessions'][0])
+        job = self.controller.do_start_capture(self.client.sessions_payload['sessions'][0])
         self.window.show()
         with patch('gui.app.platforms.minimize_to_tray', return_value=False):
             self.window.close()
             self.assertTrue(self.window._hidden_to_tray)
-            self.window._on_app_state(Qt.ApplicationState.ApplicationActive)
+            self.window._open_settings()
             self.app.processEvents()
-        self.assertTrue(self.window.isVisible())
-        self.assertFalse(self.window._hidden_to_tray)
-        self.assertTrue(self.controller.capturing)
+        self.assertTrue(self.window.settings_dialog.isVisible())
+        self.assertFalse(self.window.isVisible())
+        self.assertTrue(self.window._hidden_to_tray)
+        self.assertIs(self.controller.job, job)
+        self.assertFalse(job.stop_requested)
+
+    def test_macos_menu_bar_actions_activate_app_to_foreground(self):
+        self.window.show()
+        with patch('gui.app.QApplication.platformName', return_value='cocoa'), \
+                patch('gui.app.platforms.activate_application') as activate:
+            self.window._show_from_tray()
+            self.assertEqual(activate.call_count, 1)
+            self.window._open_settings()
+            self.assertEqual(activate.call_count, 2)
+        self.window.settings_dialog.hide()
 
     def test_dashboard_state_drives_tray_tooltip(self):
         self.login_with_stored_token()

@@ -46,6 +46,14 @@ def configure_accessory_application() -> bool:
     return False
 
 
+def hide_from_taskbar(widget) -> bool:
+    return False
+
+
+def restore_taskbar_presence(widget) -> bool:
+    return False
+
+
 def activate_application() -> None:
     return None
 

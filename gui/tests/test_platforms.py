@@ -86,6 +86,57 @@ class PlatformPolicyTests(unittest.TestCase):
         with patch('gui.platforms.sys.platform', 'linux'):
             self.assertFalse(platforms.configure_accessory_application())
 
+    def test_windows_hides_taskbar_button_and_restores_for_tray_fallback(self):
+        from gui.platforms import windows
+
+        class FakeApi:
+            def __init__(self):
+                self.style = windows.WS_EX_APPWINDOW
+                self.hidden = []
+                self.shown = []
+
+            def get_exstyle(self, hwnd):
+                self.asserted_hwnd = hwnd
+                return self.style
+
+            def set_exstyle(self, hwnd, value):
+                self.asserted_hwnd = hwnd
+                self.style = value
+
+            def hide(self, hwnd):
+                self.hidden.append(hwnd)
+
+            def show_window(self, hwnd):
+                self.shown.append(hwnd)
+
+        class FakeWidget:
+            def __init__(self, visible=True):
+                self.visible = visible
+
+            def winId(self):
+                return 77
+
+            def isVisible(self):
+                return self.visible
+
+        api = FakeApi()
+        shown = FakeWidget(visible=True)
+        with patch('gui.platforms.sys.platform', 'win32'),                 patch.object(windows, '_WIN32_API', api):
+            self.assertTrue(platforms.hide_from_taskbar(shown))
+            self.assertEqual(api.asserted_hwnd, 77)
+            self.assertEqual(api.style, windows.WS_EX_TOOLWINDOW)
+            self.assertTrue(platforms.restore_taskbar_presence(shown))
+            self.assertEqual(api.style, windows.WS_EX_APPWINDOW)
+            self.assertEqual(api.hidden, [77])
+            self.assertEqual(api.shown, [77])
+            hidden = FakeWidget(visible=False)
+            self.assertTrue(platforms.hide_from_taskbar(hidden))
+            self.assertTrue(platforms.restore_taskbar_presence(hidden))
+            self.assertEqual(api.hidden, [77])
+        with patch('gui.platforms.sys.platform', 'linux'):
+            self.assertFalse(platforms.hide_from_taskbar(shown))
+            self.assertFalse(platforms.restore_taskbar_presence(shown))
+
     def test_macos_popup_collection_behavior_drops_move_to_active_space(self):
         from gui.platforms import macos
 

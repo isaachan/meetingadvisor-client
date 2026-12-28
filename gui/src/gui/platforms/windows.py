@@ -7,6 +7,100 @@ from pathlib import Path
 
 from .base import InstallError, ManualUpdateRequired
 
+GWL_EXSTYLE = -20
+WS_EX_APPWINDOW = 0x00040000
+WS_EX_TOOLWINDOW = 0x00000080
+SW_HIDE = 0
+SW_SHOW = 5
+
+
+class _WindowsApi:
+    def __init__(self):
+        import ctypes
+
+        user32 = getattr(ctypes, 'WinDLL')('user32', use_last_error=True)
+        if hasattr(user32, 'GetWindowLongPtrW'):
+            get = user32.GetWindowLongPtrW
+            set_ = user32.SetWindowLongPtrW
+            long_ptr = ctypes.c_ssize_t
+        else:
+            get = user32.GetWindowLongW
+            set_ = user32.SetWindowLongW
+            long_ptr = ctypes.c_long
+        get.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        get.restype = long_ptr
+        set_.argtypes = [ctypes.c_void_p, ctypes.c_int, long_ptr]
+        set_.restype = long_ptr
+        show = user32.ShowWindow
+        show.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        show.restype = ctypes.c_bool
+        self.get = get
+        self.set_ = set_
+        self.show = show
+
+    def get_exstyle(self, hwnd: int) -> int:
+        return int(self.get(hwnd, GWL_EXSTYLE))
+
+    def set_exstyle(self, hwnd: int, value: int) -> None:
+        self.set_(hwnd, GWL_EXSTYLE, value)
+
+    def hide(self, hwnd: int) -> None:
+        self.show(hwnd, SW_HIDE)
+
+    def show_window(self, hwnd: int) -> None:
+        self.show(hwnd, SW_SHOW)
+
+
+_WIN32_API: _WindowsApi | None = None
+
+
+def _win32() -> _WindowsApi:
+    global _WIN32_API
+    if _WIN32_API is None:
+        _WIN32_API = _WindowsApi()
+    return _WIN32_API
+
+
+def hide_from_taskbar(widget) -> bool:
+    """Remove a top-level window from the taskbar and Alt+Tab (tray only)."""
+    if sys.platform != 'win32':
+        return False
+    try:
+        hwnd = int(widget.winId())
+        if not hwnd:
+            return False
+        api = _win32()
+        style = api.get_exstyle(hwnd)
+        wanted = (style & ~WS_EX_APPWINDOW) | WS_EX_TOOLWINDOW
+        if wanted != style:
+            api.set_exstyle(hwnd, wanted)
+        return True
+    except Exception:  # noqa: BLE001 - tray presence must never break UI
+        return False
+
+
+def restore_taskbar_presence(widget) -> bool:
+    """Give the window back a taskbar button when the tray is unavailable."""
+    if sys.platform != 'win32':
+        return False
+    try:
+        hwnd = int(widget.winId())
+        if not hwnd:
+            return False
+        api = _win32()
+        style = api.get_exstyle(hwnd)
+        wanted = (style & ~WS_EX_TOOLWINDOW) | WS_EX_APPWINDOW
+        if wanted != style:
+            visible = widget.isVisible()
+            if visible:
+                api.hide(hwnd)
+            api.set_exstyle(hwnd, wanted)
+            if visible:
+                api.show_window(hwnd)
+        return True
+    except Exception:  # noqa: BLE001 - fallback must never break closing
+        return False
+
 
 def create_sources(mic_enabled: bool) -> list:
     from recorder.audio.windows_loopback import WindowsLoopbackSource

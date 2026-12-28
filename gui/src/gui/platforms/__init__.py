@@ -65,6 +65,16 @@ def configure_accessory_application() -> bool:
     return _impl().configure_accessory_application()
 
 
+def hide_from_taskbar(widget) -> bool:
+    """Keep a top-level window out of the taskbar and Alt+Tab (Windows only)."""
+    return _impl().hide_from_taskbar(widget)
+
+
+def restore_taskbar_presence(widget) -> bool:
+    """Restore a taskbar button when the tray is unavailable (Windows only)."""
+    return _impl().restore_taskbar_presence(widget)
+
+
 def activate_application() -> None:
     """Bring the app to the foreground after a user popup click (macOS only)."""
     _impl().activate_application()

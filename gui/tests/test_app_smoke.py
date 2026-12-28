@@ -10,9 +10,9 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 try:
     import PySide6  # noqa: F401
-    from PySide6.QtCore import QEvent, QObject, Signal
+    from PySide6.QtCore import QEvent, QObject, Qt, Signal
     from PySide6.QtWidgets import (QApplication, QLabel, QMessageBox,
-                                   QPushButton)
+                                   QPushButton, QWidget)
     PYSIDE_READY = True
 except ImportError:
     PYSIDE_READY = False
@@ -986,11 +986,14 @@ class AppSmokeTests(unittest.TestCase):
         for connected in (False, True):
             with self.subTest(connected=connected), \
                     patch('gui.app.platforms.minimize_to_tray', return_value=True), \
-                    patch.object(self.window.tray, 'ensure_visible', return_value=False):
+                    patch.object(self.window.tray, 'ensure_visible', return_value=False), \
+                    patch('gui.app.platforms.restore_taskbar_presence',
+                          return_value=True) as restore:
                 job = (self.controller.do_start_capture(
                     self.client.sessions_payload['sessions'][0]) if connected else None)
                 self.window.showNormal()
                 self.window.close()
+                restore.assert_called_once_with(self.window)
                 self.assertTrue(self.window.isMinimized())
                 self.assertFalse(self.window._hidden_to_tray)
                 self.assertFalse(self.window._quit_pending)
@@ -1121,6 +1124,15 @@ class AppSmokeTests(unittest.TestCase):
         self.assertTrue(self.window._hidden_to_tray)
         self.assertIs(self.controller.job, job)
         self.assertFalse(job.stop_requested)
+
+    def test_show_event_hides_top_level_windows_from_taskbar(self):
+        with patch('gui.app.platforms.hide_from_taskbar', return_value=True) as hide:
+            self.window.eventFilter(self.window, QEvent(QEvent.Type.Show))
+        hide.assert_called_once_with(self.window)
+        tool = QWidget(self.window, Qt.WindowType.Tool)
+        with patch('gui.app.platforms.hide_from_taskbar', return_value=True) as hide:
+            self.window.eventFilter(tool, QEvent(QEvent.Type.Show))
+        hide.assert_not_called()
 
     def test_macos_menu_bar_actions_activate_app_to_foreground(self):
         self.window.show()

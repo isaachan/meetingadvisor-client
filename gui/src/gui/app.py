@@ -11,10 +11,10 @@ import time
 from pathlib import Path
 from typing import cast
 
-from PySide6.QtCore import QEvent, QObject, QTimer, QUrl, Signal
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QDesktopServices
 from PySide6.QtWidgets import (QApplication, QFileDialog, QMainWindow,
-                               QMessageBox, QStackedWidget)
+                               QMessageBox, QStackedWidget, QWidget)
 
 from . import __version__
 from . import autostart
@@ -44,6 +44,8 @@ UPDATE_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000
 UPDATE_CHECK_DELAY_MS = 3_000
 RELEASES_URL = 'http://meetingadvisor.nioint.com/#download'
 WINDOW_SIDE = 240
+SKIP_TASKLESS_TYPES = (Qt.WindowType.Popup, Qt.WindowType.Tool,
+                       Qt.WindowType.ToolTip, Qt.WindowType.SplashScreen)
 
 
 def _qt_app():
@@ -808,6 +810,7 @@ class MainWindow(QMainWindow):
         if platforms.minimize_to_tray() and not self.tray.ensure_visible():
             # Keep a taskbar entry when the notification area is unavailable.
             self._hidden_to_tray = False
+            platforms.restore_taskbar_presence(self)
             self.showMinimized()
             return
         LOG.info('window hidden; connection unchanged')
@@ -821,6 +824,10 @@ class MainWindow(QMainWindow):
             if not self._request_quit():
                 return True
             self._prepare_exit()
+        if (event.type() == QEvent.Type.Show and isinstance(obj, QWidget)
+                and obj.isWindow()
+                and obj.windowType() not in SKIP_TASKLESS_TYPES):
+            platforms.hide_from_taskbar(obj)
         return super().eventFilter(obj, event)
 
     def _after_hide(self):

@@ -1,5 +1,6 @@
 # 待办
 
+- [x] **T103 · Windows 客户端仅驻留托盘、不显示任务栏按钮**（2026-12-28）：显示非弹出顶层窗口时设置 `WS_EX_TOOLWINDOW` 并移除 `WS_EX_APPWINDOW`，隐藏任务栏与 Alt+Tab 入口，仅保留通知区域图标；托盘不可用时关闭主窗口先恢复任务栏按钮再最小化；同步 Windows/GUI 文档与平台、窗口事件回归；GUI 303 项、Monterey 43 项单测及两模块 ruff/pyright 通过。
 - [x] **T102 · macOS 客户端运行时仅驻留菜单栏并正确激活窗口**（2026-12-28）：启动后设置 Accessory 激活策略（不显示 Dock/Cmd-Tab），显示主窗口、设置、权限、准备与更新窗口时主动激活到前台；移除依赖 Dock/Cmd-Tab 激活自动恢复隐藏主窗口的逻辑，隐藏主窗口仅从菜单栏恢复；同步 GUI/Monterey 文档并补平台与应用回归。
 - [x] **T101 · macOS 客户端包隐藏 Dock 图标**（2026-12-28）：标准 macOS 与 Monterey 两个包的 Info.plist 增加 `LSUIElement=true`，仅作为菜单栏/托盘应用启动，不显示 Dock 图标与 Cmd-Tab 入口；两个包的 `check_bundle` 强制校验该项并补回归；对应包单测通过。
 - [x] **T100 · 修复 reply 占满屏时 toast 不显示**（2026-12-24）：4 条 reply 占满屏高后 toast 无剩余空间被直接丢弃；改为布局前先为最新 toast 预留高度（含间距），在此预算内按 newest-first 裁剪最旧 reply，再在剩余空间排布 toast，保证最新 reply 与最新 toast 都完整可见；新增屏高受限回归，GUI 单测、ruff、pyright 通过。

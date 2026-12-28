@@ -12,7 +12,7 @@ description: Use when the user asks to 发布客户端 / 发 gui 版 / 发版 / 
 - 版本唯一来源是 `gui/pyproject.toml`；任何改动交付时三个包从同一提交一起 bump、一起发版，不独立发布；
 - 版本说明唯一来源是 `release-notes/gui-vX.Y.Z.md`，workflow 用它作为 GitHub release body；
 - `GUI release` 只能人工 `workflow_dispatch` 触发（禁止 push/tag/schedule 自动触发）；触发后先跑 `quality` 门槛，再构建 Windows、标准 macOS、Monterey 三个包并创建 `gui-vX.Y.Z` release；
-- `GUI release retry` 每小时仅重跑已人工触发且仅因托管 runner 未分配而取消的 `GUI release`；它不得自动发起新版本，也不得重跑代码/构建失败。
+- `GUI release retry` 每小时仅重跑已人工触发且仅因任意作业 runner 未分配而取消的 `GUI release`；它不得自动发起新版本，也不得重跑代码/构建失败。
 - 产物包含 `MeetingAdvisor-windows-x64-vX.Y.Z.exe`、`MeetingAdvisor-macos-arm64-vX.Y.Z.zip`、`MeetingAdvisorMonterey-macos-arm64-vX.Y.Z.zip` 和 `latest.json`；
 - `latest.json` 只含 `version`/`assets`/`notes_url`，**不含 `min_supported`**。
 
@@ -26,7 +26,7 @@ description: Use when the user asks to 发布客户端 / 发 gui 版 / 发版 / 
 ## 前置
 
 - 当前仓库是 `isaachan/meetingadvisor-client`，默认分支 `main`，仓库 public。
-- 本机 self-hosted runner（标签 `macos-arm64`）在线；`check`、`quality`、`release` 及两个 macOS 包都在该 runner 上执行，仅 Windows 包使用 GitHub 托管 runner。
+- 本机 self-hosted runner（标签 `macos-arm64`）在线；仅标准 macOS 与 Monterey 两个包在该 runner 上构建；`check`、`quality`、`release` 使用 GitHub 托管 `ubuntu-latest`，Windows 包使用 `windows-latest`。
 - 已配置 GitHub secrets：`MACOS_SIGNING_P12_BASE64`、`MACOS_SIGNING_PASSWORD`、`MACOS_SIGNING_IDENTITY`。
 - 本机有 `gh` 且已登录；仓库根有 `.venv`（已安装 `recorder` 与 `gui[dev]`），或使用 `gui/.venv`。
 - 已阅读 `AGENTS.md` 和 `CONTRACT.md`；契约变更先改 server 仓并 bump。

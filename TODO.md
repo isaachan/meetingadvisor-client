@@ -1,5 +1,6 @@
 # 待办
 
+- [x] **T105 · 发布流水线提速：质量与发布改用托管 runner**（2026-12-28）：见[计划](docs/plans/2026-12-28-release-speedup.md)。`GUI release` 的 `check`、`release` 改用 GitHub 托管 `ubuntu-latest`，`quality` 固定托管 Ubuntu 并行跑 4 个矩阵任务并移除 self-hosted runner 输入/分支；`build-macos` 保留本机 `macos-arm64`、`build-windows` 保留 `windows-latest`；`GUI release retry` 改为识别任意作业因 runner 未分配被取消；同步 AGENTS 与 release skill；新增 retry 判定回归，GUI 306 项单测、ruff/pyright 通过。
 - [x] **T104 · 移除客户端悬浮状态文字提示**（2026-12-28）：会参谋悬浮球不再设置包含会议与麦克风状态的 tooltip，鼠标移到客户端上不显示任何状态文案，仅由颜色与麦克风图案表达；删除首页页面对应的 tooltip 文案拼接与已无用的 `mic_uplink_hint` 状态，更新冒烟回归断言 icon tooltip 为空；GUI 303 项单测、ruff/pyright 通过。
 - [x] **T103 · Windows 客户端仅驻留托盘、不显示任务栏按钮**（2026-12-28）：显示非弹出顶层窗口时设置 `WS_EX_TOOLWINDOW` 并移除 `WS_EX_APPWINDOW`，隐藏任务栏与 Alt+Tab 入口，仅保留通知区域图标；托盘不可用时关闭主窗口先恢复任务栏按钮再最小化；同步 Windows/GUI 文档与平台、窗口事件回归；GUI 303 项、Monterey 43 项单测及两模块 ruff/pyright 通过。
 - [x] **T102 · macOS 客户端运行时仅驻留菜单栏并正确激活窗口**（2026-12-28）：启动后设置 Accessory 激活策略（不显示 Dock/Cmd-Tab），显示主窗口、设置、权限、准备与更新窗口时主动激活到前台；移除依赖 Dock/Cmd-Tab 激活自动恢复隐藏主窗口的逻辑，隐藏主窗口仅从菜单栏恢复；同步 GUI/Monterey 文档并补平台与应用回归。

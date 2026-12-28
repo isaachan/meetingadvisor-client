@@ -1,4 +1,4 @@
-"""Rerun a manually dispatched GUI release only when GitHub never assigned a runner."""
+"""Rerun a manually dispatched GUI release only when no job got a runner."""
 from __future__ import annotations
 
 import base64
@@ -45,7 +45,6 @@ def is_starved(job: dict) -> bool:
         job.get('conclusion') == 'cancelled'
         and int(job.get('runner_id') or 0) == 0
         and not job.get('steps')
-        and str(job.get('name', '')).startswith('build')
     )
 
 

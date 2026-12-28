@@ -20,17 +20,13 @@ on:
         description: Release runs these checks on the packaging runner instead
         type: boolean
         default: false
-      runner:
-        description: Runner label for module checks (release uses the local macOS runner)
-        type: string
-        default: ubuntu-latest
 
 permissions:
   contents: read
 
 jobs:
   module:
-    runs-on: ${{ inputs.runner || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
@@ -41,28 +37,15 @@ jobs:
         working-directory: ${{ matrix.module }}
     steps:
       - uses: actions/checkout@v4
-      - if: runner.environment == 'github-hosted'
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
           cache-dependency-path: ${{ matrix.module }}/pyproject.toml
-      - if: runner.environment == 'self-hosted'
-        name: Create virtual environment from preinstalled Python
-        shell: bash
-        run: |
-          set -euo pipefail
-          version="${{ matrix.python-version }}"
-          interpreter="python${version}"
-          command -v "$interpreter"
-          "$interpreter" --version
-          venv="$RUNNER_TEMP/venv-${version}"
-          "$interpreter" -m venv --clear "$venv"
-          echo "$venv/bin" >> "$GITHUB_PATH"
       - run: python -m pip install -e '.[dev]'
       - if: matrix.module == 'gui'
         run: python -m pip install -e ../recorder
-      - if: matrix.module == 'gui' && runner.os == 'Linux'
+      - if: matrix.module == 'gui'
         run: |
           sudo apt-get update
           sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3

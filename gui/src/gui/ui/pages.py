@@ -225,7 +225,6 @@ class DashboardPage(QWidget):
         self.error = ''
         self._session_scoped_error = False
         self.mic_state = 'unknown'
-        self.mic_uplink_hint = ''
         self.setStyleSheet(BASE_STYLE)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(4, 4, 4, 4)
@@ -234,7 +233,7 @@ class DashboardPage(QWidget):
         layout.addWidget(self.orb, 0, Qt.AlignmentFlag.AlignHCenter)
         layout.addStretch(1)
         # Text and manual connect controls live in the tray now; keep them as
-        # hidden state holders so status copy stays available for tooltips/tests.
+        # hidden state holders so status copy stays available for tests.
         self.meeting_label = QLabel('', self)
         self.status_label = QLabel('等待飞书会话', self)
         self.connect_button = QPushButton('连接', self)
@@ -284,7 +283,6 @@ class DashboardPage(QWidget):
         self.loopback_up = False
         self.in_meeting = None
         self.mic_state = 'unknown'
-        self.mic_uplink_hint = ''
         self.error = ''
         self._session_scoped_error = False
         self._render()
@@ -295,7 +293,6 @@ class DashboardPage(QWidget):
         self.loopback_up = False
         self.in_meeting = None
         self.mic_state = 'unknown'
-        self.mic_uplink_hint = ''
         self._render()
 
     def update_stats(self, stats):
@@ -305,14 +302,6 @@ class DashboardPage(QWidget):
         mic = sources.get('mic') or {}
         mic_capture = mic.get('capture') or {}
         self.mic_state = str(mic_capture.get('state') or 'unknown')
-        self.mic_uplink_hint = ''
-        if mic and not mic.get('connected'):
-            if mic.get('stopped') or mic.get('exit_code'):
-                self.mic_uplink_hint = '上传已中断'
-            elif mic.get('reconnects'):
-                self.mic_uplink_hint = '正在重连'
-            else:
-                self.mic_uplink_hint = '正在连接'
         self.in_meeting = (None if mic_capture.get('source') in UNRELIABLE_PRESENCE_SOURCES
                            else mic_capture.get('in_meeting'))
         # The loopback uplink is the meeting audio and decides whether we are
@@ -373,14 +362,6 @@ class DashboardPage(QWidget):
         self.orb.set_state(color, show_mic=bool(session and self.capturing),
                            mic_state=self.mic_state)
         self.status_label.setText(label)
-        tooltip = label
-        if session and self.capturing:
-            mic_hint = {'open': '已开启', 'muted': '已静音', 'no_device': '未找到麦克风',
-                        'error': '设备不可用'}.get(self.mic_state, '无法确认飞书麦克风状态')
-            tooltip += f'\n麦克风：{mic_hint}'
-            if self.mic_uplink_hint:
-                tooltip += f' · {self.mic_uplink_hint}'
-        self.orb.setToolTip(tooltip)
         can_connect = bool(session and session.get('phase') == 'running' and
                            session.get('recorder_command_args'))
         self.connect_button.setText('断开' if self.capturing else '连接')

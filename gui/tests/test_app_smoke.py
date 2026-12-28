@@ -659,11 +659,11 @@ class AppSmokeTests(unittest.TestCase):
         self.controller.poll_capture_stats()
         self.assertEqual(page.status_label.text(), '已上线')
         self.assertEqual(page.orb.color, '#38a976')
-        self.assertIn('麦克风：已开启', page.orb.toolTip())
+        self.assertEqual(page.orb.toolTip(), '')
         job.mic_state = 'muted'
         self.controller.poll_capture_stats()
         self.assertEqual(page.orb.mic_state, 'muted')
-        self.assertIn('已静音', page.orb.toolTip())
+        self.assertEqual(page.orb.toolTip(), '')
         self.assertTrue(page.orb.show_mic)
         job.mic_state = 'unknown'
         self.controller.poll_capture_stats()
@@ -675,10 +675,10 @@ class AppSmokeTests(unittest.TestCase):
         self.controller.poll_capture_stats()
         self.assertEqual(page.orb.color, '#38a976')
         self.assertEqual(page.status_label.text(), '已上线')
-        self.assertIn('无法确认飞书麦克风状态 · 正在重连', page.orb.toolTip())
+        self.assertEqual(page.orb.toolTip(), '')
         job.mic_uplink_stopped = True
         self.controller.poll_capture_stats()
-        self.assertIn('上传已中断', page.orb.toolTip())
+        self.assertEqual(page.orb.toolTip(), '')
         self.assertEqual(page.orb.color, '#38a976')
         job.mic_uplink_stopped = False
         job.mic_connected = True
@@ -870,7 +870,7 @@ class AppSmokeTests(unittest.TestCase):
                 self.assertEqual(page.session['session_id'], 's-1')
                 self.assertEqual(page.status_label.text(), '等待进入目标会议')
                 self.assertEqual(page.orb.color, '#b7c0ca')
-                self.assertEqual(page.orb.toolTip(), '等待进入目标会议')
+                self.assertEqual(page.orb.toolTip(), '')
                 self.assertFalse(page.connect_button.isEnabled())
                 self.assertFalse(self.window.tray.connect_action.isEnabled())
                 self.assertIsNone(self.controller.do_start_capture(session))

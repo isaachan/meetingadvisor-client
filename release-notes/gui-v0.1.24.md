@@ -1,9 +1,9 @@
 # gui-v0.1.24
 
-- 版本：0.1.24
-- Commit：`待发版提交`
+- 版本：0.1.24（Windows / 标准 macOS / Monterey 统一）
+- 实现 Commit：`a63cf2d`（含 T105、T106.1–T106.6）；正式产物以发布 tag 对应提交为准
 - 上一版本：`gui-v0.1.23`
-- 时间：待发版
+- 时间：2026-12-29T18:52:04+08:00
 
 ## 组件版本
 
@@ -24,12 +24,13 @@
 
 ### 修复
 
-- 无。
+- 忽略空的 `LeaveRoom` 行，避免本机会议状态误报日志断档而长期保持 `unknown`。
 
 ### 重构 / 测试 / 文档
 
 - 更新 `CONTRACT.md` 目标契约至 v2.29；补充 GUI 设计、标准版与 Monterey 使用说明及本地/自动化回归。
 - 新增登录换机、ByteView 日志解析与启动回放、presence 上报、会话门禁与自动上线回归测试。
+- 发布流水线提速：质量矩阵与发布步骤改用 GitHub 托管 runner，macOS/Windows 打包保持专用 runner。
 
 ### 其他
 
@@ -47,7 +48,7 @@
 
 ## 验证
 
-- 本地测试：待发版前运行 recorder / gui / monterey 的 ruff、pyright 与单测。
-- CI：`GUI release`（含 `quality` 门槛）结果待构建。
-- 产物：sha256 校验、两个 macOS `codesign --verify --deep --strict` 结论待构建。
+- 本地测试：GUI 355、recorder 88、Monterey 43 项单测通过；三个模块 ruff/pyright 与 SCK Swift helper 编译通过。
+- CI：`GUI release`（含 `quality` 门槛）结果待构建后核验。
+- 产物：sha256 校验、两个 macOS `codesign --verify --deep --strict` 结论待构建后核验。
 - e2e：未运行。

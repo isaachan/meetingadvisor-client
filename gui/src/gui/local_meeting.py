@@ -308,6 +308,7 @@ class LocalMeetingPresence:
         self._thread = None
         self._stop = threading.Event()
         self._lock = threading.Lock()
+        self._poll_lock = threading.Lock()
         self._state = {'state': 'unknown', 'meeting_id': None,
                        'reason': 'not_started'}
         self._pending_join = None
@@ -360,21 +361,22 @@ class LocalMeetingPresence:
             self._stop.wait(self.poll_interval)
 
     def poll_once(self):
-        raw = self._ensure_watcher().refresh()
-        now = self.clock()
-        if raw['state'] == 'joined':
-            key = ('joined', raw['meeting_id'])
-            if self._pending_join is None or self._pending_join[0] != key:
-                self._pending_join = (key, now)
-                return self.snapshot()
-            if now - self._pending_join[1] < self.review_seconds:
+        with self._poll_lock:
+            raw = self._ensure_watcher().refresh()
+            now = self.clock()
+            if raw['state'] == 'joined':
+                key = ('joined', raw['meeting_id'])
+                if self._pending_join is None or self._pending_join[0] != key:
+                    self._pending_join = (key, now)
+                    return self.snapshot()
+                if now - self._pending_join[1] < self.review_seconds:
+                    return self.snapshot()
+                self._pending_join = None
+                self._publish(raw)
                 return self.snapshot()
             self._pending_join = None
             self._publish(raw)
             return self.snapshot()
-        self._pending_join = None
-        self._publish(raw)
-        return self.snapshot()
 
     def _publish(self, raw):
         state = {

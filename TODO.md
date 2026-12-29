@@ -1,5 +1,6 @@
 # 待办
 
+- [x] **T108 · 修复本地会议状态轮询并发竞态**（2026-12-29）：`LocalMeetingPresence.poll_once()` 可同时被后台轮询线程与外部调用触发，并发 `refresh()` 会在层状态尚未合并时返回瞬态 `unknown` 并清空待复核 join，导致托管 Linux runner 上 `test_joined_waits_for_review_window` 偶发失败；为 `poll_once()` 加串行锁，保证读取、合并与待复核状态更新原子化；GUI 355 项单测、ruff/pyright 通过。
 - [x] **T107 · 修复 recorder 诊断测试并发竞态**（2026-12-29）：`test_diagnostic_mode_reports_apps_audio_stats_and_pcm_summary` 只等待 PCM 帧数更新就断言诊断事件，stderr 诊断线程可能尚未写入 `helper_audio_stats`，在托管 Linux runner 上偶发失败；改为同时等待 PCM 帧数与 `helper_audio_stats` 诊断行后再断言；recorder 88 项单测、ruff/pyright 通过。
 - [x] **T106.6 · 忽略空的 LeaveRoom 行避免本机状态误报日志断档**（2026-12-29）：真实飞书 RTC 日志存在 `user_id:`/`session_id:` 为空的 `LeaveRoom` 行，此前被判为 `unkeyed_leave` 计入 issues 导致 `_gap=True`、本机状态永久 `unknown`；现在无 key 的 leave 不再算断档，仍保留 `ignored_ack`/不完整行/重复/未配对/层间冲突等既有校验；新增真实格式空字段 LeaveRoom 回归，GUI 全量单测、ruff、pyright 通过。
 - [x] **T106.1 · 登录设备名与换机绑定**：见[计划](docs/plans/2026-12-29-meeting-devices.md)。对齐 advisor v2.29：`/gui/login/start` 带本机 `device_name`；解析 `binding_conflict` 并展示旧机名（缺失显示「另一台电脑」），实现「移除旧电脑并绑定本机」`/gui/login/replace`、取消停止轮询及失败重试；旧机/撤销 token 401 立即停采停报回登录；不做旧版兼容。GUI 313 项单测、ruff/pyright 通过。

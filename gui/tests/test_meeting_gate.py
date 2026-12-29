@@ -154,6 +154,22 @@ class MeetingGateTests(unittest.TestCase):
         self.controller.do_poll_sessions()
         self.assertTrue(current.stop_requested)
 
+    def test_left_does_not_reconnect_even_if_remote_session_stays_running(self):
+        self.set_local('joined', ROOM)
+        self.confirm()
+        self.controller.do_poll_sessions()
+        job = self.controller.job
+        self.assertIsNotNone(job)
+        self.set_local('left', None, 'left')
+        self.assertTrue(job.stop_requested)
+        job.finish()
+        self.controller.poll_capture_stats()
+        self.now[0] += 10
+        self.confirm()
+        self.controller.do_poll_sessions()
+        self.assertIsNone(self.controller.job)
+        self.assertIsNone(self.controller.do_start_capture(self.session()))
+
     def test_notice_explains_missing_local_candidate_and_clears_on_capture(self):
         self.set_local('unknown', None, 'layer_mismatch')
         self.controller.do_poll_sessions()

@@ -32,6 +32,7 @@ GUI 客户端 = recorder 的图形分发形态：**同样的采集与上行能�
 | D9 | 命名 | 目录与 Python 包名于 2026-11-23 由 `macos-gui`/`macos_gui` 统一更名为 `gui`/`gui`（跨平台形态）。2026-11-24 将 `windows-gui/` 合并进 `gui/`：平台构建脚本在 `gui/macos/`、`gui/windows/`，平台差异集中在 `src/gui/platforms/`；共用 `gui/launcher.py` |
 | D10 | 升级（2026-12-04，2026-12-05 调整） | 服务端以 `--gui-min-supported` / `GUI_MIN_SUPPORTED` 对 `/gui/*` 做硬门（426 `upgrade_required`）；客户端启动后、每 4 小时与托盘手动检查 GitHub `latest.json`，推荐升级可稍后，强制升级模态不可关闭；`latest.json` 不含 `min_supported`；下载/校验/替换在专用线程与安装器中完成，退出前交接（§6.6） |
 | D11 | macOS 本地存储（2026-12-08） | 内部自签名 App 的 Keychain partition 按构建哈希授权，升级会重新提示；改用 Application Support 下的私有 JSON 文件，普通设置与设备凭据分开，首次重新登录，不读取旧 Keychain；Windows 保留 Credential Manager。方案与验收见 [T15](../docs/plans/2026-12-08-macos-file-config.md) |
+| D12 | 单电脑绑定与手机参会过滤（2026-12-29，契约 v2.29） | 同一飞书账号只绑定一台电脑；登录带 `device_name`，冲突时确认换机或取消。本机 ByteView 日志两层校验得到唯一在会房间并映射会议 ID，通过 `POST /gui/presence` 变化即报、5 秒心跳；采集要求本机 `joined`、会议 ID 匹配会话 `vc_meeting_id` 且 presence 成功确认未超过 15 秒，`left`/`unknown`/失联立即停采。详见 [T106](../docs/plans/2026-12-29-meeting-devices.md) |
 
 ## 3. 架构
 
@@ -135,6 +136,8 @@ gui/
     sessions.py           # 会话轮询器（QTimer，空闲 10s / 采集中 5s）
     capture.py            # 组装 recorder 采集栈（QThread 内跑，Qt 信号上报 stats）
     platforms/            # macos/windows/generic：采集源、留存目录、最小化策略
+    local_meeting.py      # 本机 ByteView 日志解析、启动回放与在会判定
+    presence.py           # POST /gui/presence 串行上报、心跳、退避与确认
     app.py  ui/           # QApplication 与窗口（单会话主页/设置/登录）
   tests/  README.md
 ```
@@ -150,7 +153,7 @@ boot → 无 device_token：链接登录 → 单会话主页
 任何 401 bad_token → 重新登录
 ```
 
-自动连接同一会话仅尝试一次；paused 后恢复 running 不自动重录。采集中可进入设置并关闭自动连接，再从主页手动断开。
+自动连接同一会话仅尝试一次；paused 后恢复 running 不自动重录。采集中可进入设置并关闭自动连接，再从主页手动断开。v2.29 起自动/手动连接都先过本机门禁：本机日志确认 `joined` 且会议 ID 匹配会话 `vc_meeting_id`、presence 上报成功确认未超过 15 秒；本机 `left`/`unknown`、会议切换或上报失败立即停采，手机入会不产生候选或自动上线历史。
 
 ### 6.3 采集集成（capture.py）
 

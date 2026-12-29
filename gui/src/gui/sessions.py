@@ -4,10 +4,13 @@
 user {open_id, name, email} + sessions [{session_id, meeting_no, title, phase,
 started_at, recorder_command_args|null}].
 """
+import re
+
 from .api import NetworkError
 
 KNOWN_PHASES = ('waiting', 'running', 'paused', 'draining')
 ARGS_KEYS = {'session', 'event', 'url', 'token', 'mic'}
+MEETING_ID = re.compile(r'^[0-9]{1,64}$')
 
 
 def normalize_sessions(payload):
@@ -40,10 +43,14 @@ def _normalize_item(item):
     if args is not None:
         if not isinstance(args, dict) or not ARGS_KEYS <= set(args):
             return None
+    vc_meeting_id = item.get('vc_meeting_id')
+    if not isinstance(vc_meeting_id, str) or not MEETING_ID.fullmatch(vc_meeting_id):
+        vc_meeting_id = None
     return {'session_id': session_id,
             'meeting_no': item.get('meeting_no') or '',
             'title': item.get('title') or session_id,
             'phase': phase,
             'activation': 'auto' if item.get('activation') == 'auto' else 'manual',
             'started_at': item.get('started_at'),
+            'vc_meeting_id': vc_meeting_id,
             'recorder_command_args': args}

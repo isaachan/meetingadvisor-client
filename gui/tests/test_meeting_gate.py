@@ -1,0 +1,170 @@
+"""Local meeting identity and confirmed presence gate capture."""
+import os
+import unittest
+
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+
+from gui import config
+from gui.api import NetworkError
+from gui.auto_online import AutoReconnect
+from gui.presence import PresenceReporter
+
+try:
+    import PySide6  # noqa: F401
+    from PySide6.QtWidgets import QApplication
+    PYSIDE_READY = True
+except ImportError:
+    PYSIDE_READY = False
+
+ROOM = '7723756209014131695'
+OTHER = '7723756209014131696'
+
+
+@unittest.skipUnless(PYSIDE_READY, 'PySide6 not installed')
+class MeetingGateTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        from test_app_smoke import FakeJob, ScriptedClient
+        from gui.app import Controller
+        self.client = ScriptedClient()
+        self.client.sessions_payload['sessions'][0]['activation'] = 'auto'
+        self.client.sessions_payload['sessions'][0]['vc_meeting_id'] = ROOM
+        self.store = config.MemoryConfigStore()
+        config.save_device_token(self.store, 'dt-x')
+        config.save_auto_connect(self.store, True)
+
+        class LocalPresence:
+            def __init__(self):
+                self.value = {'state': 'unknown', 'meeting_id': None,
+                              'reason': 'log_missing'}
+            def start(self): pass
+            def stop(self): pass
+            def snapshot(self): return dict(self.value)
+        self.local = LocalPresence()
+        self.now = [100.0]
+        self.reporter = PresenceReporter(clock=lambda: self.now[0])
+        self.controller = Controller(
+            self.store, client_factory=lambda: self.client,
+            job_factory=lambda args, out_root: FakeJob(args),
+            local_presence=self.local, presence_reporter=self.reporter)
+        self.controller.auto_reconnect = AutoReconnect(clock=lambda: self.now[0])
+        self.notices = []
+        self.controller.local_presence_notice.connect(self.notices.append)
+        self.controller.do_boot()
+        self.controller.state = 'listing'
+
+    def set_local(self, state, meeting_id=None, reason='test'):
+        self.local.value = {'state': state, 'meeting_id': meeting_id,
+                            'reason': reason}
+        self.controller._on_local_presence_change(dict(self.local.value))
+
+    def confirm(self):
+        self.controller.do_presence_tick()
+
+    def session(self):
+        return self.client.sessions_payload['sessions'][0]
+
+    def test_capture_requires_local_match_and_confirmed_report(self):
+        self.set_local('joined', ROOM)
+        self.controller.do_poll_sessions()
+        self.assertIsNone(self.controller.job)
+        self.assertTrue(any('尚未同步' in item for item in self.notices))
+        self.confirm()
+        self.controller.do_poll_sessions()
+        self.assertIsNotNone(self.controller.job)
+
+    def test_local_switch_or_leave_stops_capture_immediately(self):
+        self.set_local('joined', ROOM)
+        self.confirm()
+        self.controller.do_poll_sessions()
+        job = self.controller.job
+        self.assertIsNotNone(job)
+        self.set_local('joined', OTHER)
+        self.assertTrue(job.stop_requested)
+        job.finish()
+        self.controller.poll_capture_stats()
+        self.now[0] += 5
+        self.set_local('joined', ROOM)
+        self.confirm()
+        self.controller.do_poll_sessions()
+        job = self.controller.job
+        self.assertIsNotNone(job)
+        self.set_local('left', None, 'left')
+        self.assertTrue(job.stop_requested)
+        self.assertEqual(self.reporter.desired, ('left', None))
+
+    def test_missing_vc_meeting_id_blocks_and_explains(self):
+        self.session().pop('vc_meeting_id')
+        self.set_local('joined', ROOM)
+        self.confirm()
+        self.controller.do_poll_sessions()
+        self.assertIsNone(self.controller.job)
+        self.assertTrue(any('缺少会议标识' in item for item in self.notices))
+        self.assertIsNone(self.controller.do_start_capture(self.session()))
+
+    def test_manual_start_capture_also_requires_local_gate(self):
+        self.set_local('joined', OTHER)
+        self.confirm()
+        self.assertIsNone(self.controller.do_start_capture(self.session()))
+        self.set_local('joined', ROOM)
+        self.confirm()
+        self.assertIsNotNone(self.controller.do_start_capture(self.session()))
+
+    def test_stale_or_failed_presence_stops_active_capture(self):
+        self.set_local('joined', ROOM)
+        self.confirm()
+        self.controller.do_poll_sessions()
+        job = self.controller.job
+        self.assertIsNotNone(job)
+        self.client.presence_error = NetworkError('down')
+        self.now[0] += 16
+        result = self.controller.do_presence_tick()
+        self.assertEqual(result['state'], 'failed')
+        self.assertTrue(job.stop_requested)
+
+    def test_presence_success_refresh_keeps_capture_running(self):
+        self.set_local('joined', ROOM)
+        self.confirm()
+        self.controller.do_poll_sessions()
+        job = self.controller.job
+        self.now[0] += 5
+        self.assertEqual(self.controller.do_presence_tick()['state'], 'sent')
+        self.assertFalse(job.stop_requested)
+
+    def test_paused_or_draining_stops_and_disabled_auto_does_not_reconnect(self):
+        self.set_local('joined', ROOM)
+        self.confirm()
+        self.controller.do_poll_sessions()
+        job = self.controller.job
+        self.session()['phase'] = 'paused'
+        self.controller.do_poll_sessions()
+        self.assertTrue(job.stop_requested)
+        job.finish()
+        self.controller.poll_capture_stats()
+        self.now[0] += 10
+        self.session()['phase'] = 'running'
+        self.confirm()
+        self.controller.do_poll_sessions()
+        self.assertIsNotNone(self.controller.job)
+        current = self.controller.job
+        self.session()['phase'] = 'draining'
+        self.controller.do_poll_sessions()
+        self.assertTrue(current.stop_requested)
+
+    def test_notice_explains_missing_local_candidate_and_clears_on_capture(self):
+        self.set_local('unknown', None, 'layer_mismatch')
+        self.controller.do_poll_sessions()
+        self.assertIsNone(self.controller.job)
+        self.assertIn('证据冲突', self.notices[-1])
+        self.set_local('joined', ROOM)
+        self.confirm()
+        self.controller.do_poll_sessions()
+        self.assertIsNotNone(self.controller.job)
+        self.assertEqual(self.notices[-1], '')
+
+
+if __name__ == '__main__':
+    unittest.main()

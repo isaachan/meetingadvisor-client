@@ -13,7 +13,7 @@ class NormalizeTests(unittest.TestCase):
         snapshot = normalize_sessions({'user': {'open_id': 'ou_A'},
                                        'sessions': [session]})
         self.assertEqual(len(snapshot['sessions']), 1)
-        self.assertEqual(snapshot['sessions'][0], {**session, 'started_at': None, 'activation': 'manual'})
+        self.assertEqual(snapshot['sessions'][0], {**session, 'started_at': None, 'activation': 'manual', 'vc_meeting_id': None})
 
     def test_happy_path(self):
         payload = {'user': {'open_id': 'ou_A', 'name': 'Kai Han',
@@ -49,6 +49,21 @@ class NormalizeTests(unittest.TestCase):
         snapshot = normalize_sessions(payload)
         self.assertEqual([s['session_id'] for s in snapshot['sessions']],
                          ['s-ok', 's-paused'])
+
+    def test_vc_meeting_id_preserves_string_and_rejects_other_shapes(self):
+        payload = {'user': {'open_id': 'ou_A'}, 'sessions': [
+            {'session_id': 's-1', 'phase': 'running',
+             'vc_meeting_id': '7723756209014131695',
+             'recorder_command_args': None},
+            {'session_id': 's-2', 'phase': 'running', 'vc_meeting_id': 123,
+             'recorder_command_args': None},
+            {'session_id': 's-3', 'phase': 'running', 'vc_meeting_id': '12a',
+             'recorder_command_args': None},
+        ]}
+        sessions = normalize_sessions(payload)['sessions']
+        self.assertEqual(sessions[0]['vc_meeting_id'], '7723756209014131695')
+        self.assertIsNone(sessions[1]['vc_meeting_id'])
+        self.assertIsNone(sessions[2]['vc_meeting_id'])
 
     def test_missing_user_or_sessions_raises(self):
         with self.assertRaises(NetworkError):

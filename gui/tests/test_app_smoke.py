@@ -1333,6 +1333,7 @@ class ScriptedClient:
                                           'email': 'kai.han@nio.com'},
                                  'sessions': [{'session_id': 's-1', 'meeting_no': '111',
                                                'title': '周会', 'phase': 'running',
+                                               'vc_meeting_id': '7723756209014131695',
                                                'started_at': 1_763_000_000.0,
                                                'recorder_command_args': {
                                                    'session': 's-1', 'event': 'c/e',

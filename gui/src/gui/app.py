@@ -79,6 +79,7 @@ class Controller(QObject):
     notification_pause_changed = Signal(bool)
     local_presence_changed = Signal(dict)
     presence_confirmed = Signal(dict)
+    local_presence_notice = Signal(str)
 
     def __init__(self, store, *, client_factory=None, job_factory=None,
                  capture_out_root=None, permissions=None, local_presence=None,
@@ -100,6 +101,8 @@ class Controller(QObject):
                                   else PresenceReporter())
         self._presence_bound_token = None
         self._presence_bound_client = None
+        self._last_presence_notice = ''
+        self.capture_session = None
         if diagnostics is None:
             if log_dir is None:
                 from .logging_setup import log_directory
@@ -337,19 +340,88 @@ class Controller(QObject):
         sessions = snapshot['sessions']
         if len(sessions) != 1:
             self._auto_attempted_session_id = None
+            self._update_local_presence_notice('')
         elif (config_mod.auto_connect_enabled(self.store) and
               sessions[0]['phase'] == 'running' and self.job is None and
               self.state in ('listing', 'capturing')):
             selected = sessions[0]
+            allowed = self._capture_allowed(selected)
             if selected.get('activation') == 'auto':
-                if (self.auto_reconnect.ready(selected['session_id'])
-                        and self._local_presence_joined()):
+                if self.auto_reconnect.ready(selected['session_id']) and allowed:
                     self.auto_reconnect.attempted()
                     self.do_start_capture(selected)
             elif self._auto_attempted_session_id != selected['session_id']:
-                self._auto_attempted_session_id = selected['session_id']
-                self.do_start_capture(selected)
+                if allowed:
+                    self._auto_attempted_session_id = selected['session_id']
+                    self.do_start_capture(selected)
+            if not allowed:
+                self._update_local_presence_notice(
+                    self._presence_notice_for(selected))
+            else:
+                self._update_local_presence_notice('')
+        elif (len(sessions) == 1 and sessions[0]['phase'] == 'running'
+              and self.job is None and self.state in ('listing', 'capturing')):
+            self._update_local_presence_notice(
+                self._presence_notice_for(sessions[0]))
+        else:
+            self._update_local_presence_notice('')
         return snapshot
+
+    def _presence_matches_session(self, state, session):
+        if state.get('state') != 'joined':
+            return False
+        meeting_id = state.get('meeting_id')
+        if not isinstance(meeting_id, str) or not meeting_id:
+            return False
+        return meeting_id == session.get('vc_meeting_id')
+
+    def _capture_allowed(self, session_item):
+        snapshot = self._refresh_local_state()
+        if self._legacy_presence:
+            return snapshot.get('state') == 'joined'
+        if not self._presence_matches_session(snapshot, session_item):
+            return False
+        return self.presence_reporter.is_confirmed(
+            'joined', snapshot.get('meeting_id'))
+
+    def _presence_notice_for(self, session_item):
+        snapshot = self._refresh_local_state()
+        state = snapshot.get('state')
+        if state == 'joined':
+            if not self._presence_matches_session(snapshot, session_item):
+                if not session_item.get('vc_meeting_id'):
+                    return '服务端会话缺少会议标识，无法确认本机是否在会'
+                return '本机当前会议与目标会议不一致，未自动上线'
+            if not self._legacy_presence and not self.presence_reporter.is_confirmed(
+                    'joined', snapshot.get('meeting_id')):
+                return '本机会议状态尚未同步到服务器，等待重试'
+            return ''
+        if state == 'left':
+            return '本机已离开会议，未自动上线'
+        reason = snapshot.get('reason') or ''
+        if reason in ('log_missing', 'no_logs'):
+            return '未找到本机飞书会议日志，无法确认是否在会'
+        if reason in ('layer_mismatch', 'layer_timing', 'conflicting_cycles'):
+            return '本机会议日志证据冲突，无法确认是否在会'
+        if reason in ('log_gap', 'incomplete'):
+            return '本机会议日志断档，无法确认是否在会'
+        if reason == 'error':
+            return '本机会议状态检测异常，无法确认是否在会'
+        return '无法确认本机是否在目标会议，未自动上线'
+
+    def _update_local_presence_notice(self, message):
+        if message == self._last_presence_notice:
+            return
+        self._last_presence_notice = message
+        self.local_presence_notice.emit(message)
+
+    def _enforce_local_capture_gate(self):
+        job = self.job
+        if job is None or job.finished:
+            return
+        session = self.capture_session
+        if session is None or not self._capture_allowed(session):
+            self.do_stop_capture()
 
     def _auto_stop_ended_session(self, snapshot):
         """会话联动（STATE_MACHINES v2）：采集中的会话不再 running 时干净停止。
@@ -363,9 +435,12 @@ class Controller(QObject):
         if len(snapshot.get('sessions', [])) != 1:
             job.request_stop()
             return
-        live = {s['session_id'] for s in snapshot.get('sessions', [])
-                if s['phase'] == 'running'}
-        if job.session_id not in live:
+        live = [s for s in snapshot.get('sessions', [])
+                if s['phase'] == 'running' and s['session_id'] == job.session_id]
+        if not live:
+            job.request_stop()
+            return
+        if not self._capture_allowed(live[0]):
             job.request_stop()
 
     def do_logout(self):
@@ -415,6 +490,7 @@ class Controller(QObject):
             return None
         self._configure_presence_transport()
         result = self.presence_reporter.tick()
+        self._enforce_local_capture_gate()
         if result is None:
             return None
         if result['state'] == 'bad_token':
@@ -596,6 +672,8 @@ class Controller(QObject):
         args = session_item.get('recorder_command_args')
         if not isinstance(args, dict) or not args.get('session'):
             return None
+        if not self._capture_allowed(session_item):
+            return None
         if not self.check_permissions():
             return None
         self._permissions_stop_pending = False
@@ -608,12 +686,15 @@ class Controller(QObject):
         if self.quitting:
             return None
         self.job = job
+        self.capture_session = dict(session_item)
+        self._update_local_presence_notice('')
         self.diagnostics.capture_started(args['session'], mic=True)
         try:
             job.start()
         except Exception:  # noqa: BLE001  (capture setup can fail on local permissions)
             LOG.exception('capture startup failed')
             self.job = None
+            self.capture_session = None
             self.diagnostics.capture_finished(
                 args['session'], {'exit_code': 3,
                                    'error': '连接失败，请检查系统权限'})
@@ -665,8 +746,9 @@ class Controller(QObject):
 
     def _on_local_presence_change(self, snapshot):
         self.local_state = dict(snapshot)
-        if snapshot.get('state') != 'joined' and self.job is not None and not self.job.finished:
-            self.do_stop_capture()
+        if self.job is not None and not self.job.finished:
+            if not self._presence_matches_session(snapshot, self.capture_session or {}):
+                self.do_stop_capture()
         self.presence_reporter.update(snapshot.get('state'),
                                       snapshot.get('meeting_id'))
         self.local_presence_changed.emit(dict(snapshot))
@@ -686,6 +768,8 @@ class Controller(QObject):
         self.presence_reporter.clear()
         self._presence_bound_token = None
         self._presence_bound_client = None
+        self._last_presence_notice = ''
+        self.capture_session = None
 
     def do_stop_capture(self):
         job = self.job
@@ -704,6 +788,7 @@ class Controller(QObject):
                 self._permissions_stop_pending = True
                 job.request_stop()
         stats = job.stats()
+        self._enforce_local_capture_gate()
         self.diagnostics.record_stats(stats)
         if any(source.get('connected') for source in stats.get('sources', {}).values()):
             self.auto_reconnect.connected()
@@ -717,6 +802,7 @@ class Controller(QObject):
             self.diagnostics.capture_finished(str(job.session_id or ''), result or {})
             self._emit_diagnostics_changed()
             self.job = None
+            self.capture_session = None
             if self.token is not None and self.state != 'update_required':
                 self._enter('listing')
             self.capture_finished.emit(result)
@@ -867,6 +953,7 @@ class MainWindow(QMainWindow):
         controller.binding_conflict_closed.connect(self._close_binding_conflict)
         controller.local_presence_changed.connect(self._on_local_presence_changed)
         controller.presence_confirmed.connect(self._on_presence_confirmed)
+        controller.local_presence_notice.connect(self._on_local_presence_notice)
         controller.sessions_updated.connect(self.dashboard_page.update_sessions)
         controller.offline_changed.connect(self.dashboard_page.set_offline)
         controller.capture_started.connect(self.dashboard_page.start_run)
@@ -907,6 +994,12 @@ class MainWindow(QMainWindow):
         if (snapshot.get('state') == 'joined' and
                 self.controller.state in ('listing', 'capturing')):
             self._poll_sessions()
+
+    def _on_local_presence_notice(self, message):
+        if not message or self.controller.quitting:
+            return
+        if self.controller.state in ('listing', 'capturing'):
+            self.tray.tray.showMessage('会参谋', message)
 
     def _show_binding_conflict(self, bound_device):
         if self.binding_dialog is None:

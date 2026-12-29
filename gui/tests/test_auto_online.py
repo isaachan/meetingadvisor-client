@@ -131,14 +131,16 @@ class AutomaticControllerTests(unittest.TestCase):
             def start(self): self.started += 1
             def stop(self): self.stopped += 1
             def snapshot(self):
-                return {'state': 'joined', 'meeting_id': None, 'reason': 'test'}
+                return {'state': 'joined', 'meeting_id': '7723756209014131695', 'reason': 'test'}
         presence = Presence()
         controller = Controller(self.store, client_factory=lambda: self.client,
             job_factory=lambda args, out_root: FakeJob(args), local_presence=presence)
         controller.auto_reconnect = AutoReconnect(clock=lambda: self.now)
         controller.token = 'device'
         controller.state = 'listing'
+        controller._connect()
         controller._start_local_presence()
+        controller.do_presence_tick()
         controller.do_poll_sessions()
         self.assertIsNotNone(controller.job)
         self.assertEqual((presence.started, presence.stopped), (1, 0))

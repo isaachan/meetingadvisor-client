@@ -24,6 +24,7 @@ from . import notifications as notifications_mod
 from . import platforms
 from .api import ApiError, GuiApiClient, NetworkError
 from .login import LoginFlow
+from .presence import PresenceReporter
 from .permissions import all_granted, default_permissions, screen_permission_error
 from .sessions import normalize_sessions
 from .auto_online import AutoReconnect
@@ -42,6 +43,7 @@ LOGIN_POLL_INTERVAL_MS = 2500
 SESSION_POLL_INTERVAL_MS = 10_000
 SESSION_POLL_CAPTURING_MS = 5_000
 CAPTURE_STATS_INTERVAL_MS = 1_000
+PRESENCE_TICK_INTERVAL_MS = 1_000
 UPDATE_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000
 UPDATE_CHECK_DELAY_MS = 3_000
 RELEASES_URL = 'http://meetingadvisor.nioint.com/#download'
@@ -76,11 +78,12 @@ class Controller(QObject):
     notification_popup = Signal(dict)
     notification_pause_changed = Signal(bool)
     local_presence_changed = Signal(dict)
+    presence_confirmed = Signal(dict)
 
     def __init__(self, store, *, client_factory=None, job_factory=None,
                  capture_out_root=None, permissions=None, local_presence=None,
                  diagnostics=None, diagnostics_root=None, log_dir=None,
-                 notifications_root=None, parent=None):
+                 notifications_root=None, presence_reporter=None, parent=None):
         super().__init__(parent)
         self.store = store
         self.client_factory = client_factory or (lambda: GuiApiClient(self.server_url))
@@ -93,6 +96,10 @@ class Controller(QObject):
         self.local_state = {'state': 'unknown', 'meeting_id': None,
                             'reason': 'not_started'}
         self._presence_started = False
+        self.presence_reporter = (presence_reporter if presence_reporter is not None
+                                  else PresenceReporter())
+        self._presence_bound_token = None
+        self._presence_bound_client = None
         if diagnostics is None:
             if log_dir is None:
                 from .logging_setup import log_directory
@@ -150,6 +157,7 @@ class Controller(QObject):
             self._start_login()
         else:
             self.token = state['device_token']
+            self._configure_presence_transport()
             self._enter('listing')
 
     def check_permissions(self):
@@ -210,6 +218,7 @@ class Controller(QObject):
 
     def _start_login(self):
         assert self.client is not None
+        self.stop_presence()
         self.flow = LoginFlow(self.client)
         self._binding_conflict_shown = False
         try:
@@ -267,6 +276,7 @@ class Controller(QObject):
         self.flow = None
         self._binding_conflict_shown = False
         self._notifications_supported = True
+        self._configure_presence_transport()
         self._enter('listing')
 
     def do_replace_device(self):
@@ -301,17 +311,13 @@ class Controller(QObject):
             self._connect()
         client = self.client
         assert client is not None
+        self._configure_presence_transport()
         try:
             payload = client.sessions(self.token)
             snapshot = normalize_sessions(payload)
         except ApiError as exc:
             if exc.code == 'bad_token':
-                LOG.warning('device token rejected; returning to login')
-                self.do_stop_capture()
-                config_mod.clear_device_token(self.store)
-                self._clear_notifications_state()
-                self.token = None
-                self._start_login()
+                self._reject_device_token()
                 return None
             if exc.code == 'upgrade_required':
                 self.enter_update_required({'min_supported': exc.min_supported})
@@ -380,6 +386,53 @@ class Controller(QObject):
         self.token = None
         self._start_login()
 
+    def _reject_device_token(self):
+        LOG.warning('device token rejected; returning to login')
+        self.do_stop_capture()
+        config_mod.clear_device_token(self.store)
+        self._clear_notifications_state()
+        self.token = None
+        self.stop_presence()
+        self._start_login()
+
+    def _configure_presence_transport(self):
+        if (self.token is None or self.client is None or
+                self.state == 'update_required'):
+            return
+        if (self._presence_bound_token == self.token and
+                self._presence_bound_client is self.client):
+            return
+        self._presence_bound_token = self.token
+        self._presence_bound_client = self.client
+        self.presence_reporter.set_transport(self.client, self.token)
+        snapshot = self._refresh_local_state()
+        self.presence_reporter.update(snapshot.get('state'),
+                                      snapshot.get('meeting_id'))
+
+    def do_presence_tick(self):
+        if (self.token is None or self.client is None or
+                self.state == 'update_required'):
+            return None
+        self._configure_presence_transport()
+        result = self.presence_reporter.tick()
+        if result is None:
+            return None
+        if result['state'] == 'bad_token':
+            self._reject_device_token()
+            return result
+        if result['state'] == 'upgrade_required':
+            self.presence_reporter.clear()
+            self._presence_bound_token = None
+            self._presence_bound_client = None
+            self.enter_update_required({'min_supported': result.get('min_supported')})
+            return result
+        if result['state'] == 'sent' and result.get('confirmed_changed'):
+            state, meeting_id = result.get('confirmed') or (None, None)
+            if state == 'joined':
+                self.presence_confirmed.emit(
+                    {'state': state, 'meeting_id': meeting_id})
+        return result
+
     # -- desktop notifications (T78) -------------------------------------------
 
     def do_set_notifications_paused(self, enabled):
@@ -399,12 +452,7 @@ class Controller(QObject):
 
     def _handle_notification_auth_error(self, exc):
         if exc.code == 'bad_token':
-            LOG.warning('device token rejected; returning to login')
-            self.do_stop_capture()
-            config_mod.clear_device_token(self.store)
-            self._clear_notifications_state()
-            self.token = None
-            self._start_login()
+            self._reject_device_token()
             return True
         if exc.code == 'upgrade_required':
             self.enter_update_required({'min_supported': exc.min_supported})
@@ -604,18 +652,23 @@ class Controller(QObject):
                 'meeting_id': None,
                 'reason': 'legacy' if allowed else 'legacy_absent',
             }
-            return dict(self.local_state)
-        snapshot = getattr(self.local_presence, 'snapshot', None)
-        if callable(snapshot):
-            value = snapshot()
-            if isinstance(value, dict):
-                self.local_state = dict(value)
-        return dict(self.local_state)
+        else:
+            snapshot = getattr(self.local_presence, 'snapshot', None)
+            if callable(snapshot):
+                value = snapshot()
+                if isinstance(value, dict):
+                    self.local_state = dict(value)
+        state = self.local_state
+        self.presence_reporter.update(state.get('state'),
+                                      state.get('meeting_id'))
+        return dict(state)
 
     def _on_local_presence_change(self, snapshot):
         self.local_state = dict(snapshot)
         if snapshot.get('state') != 'joined' and self.job is not None and not self.job.finished:
             self.do_stop_capture()
+        self.presence_reporter.update(snapshot.get('state'),
+                                      snapshot.get('meeting_id'))
         self.local_presence_changed.emit(dict(snapshot))
 
     def _local_presence_joined(self):
@@ -630,6 +683,9 @@ class Controller(QObject):
             if callable(stopper):
                 stopper()
             self._presence_started = False
+        self.presence_reporter.clear()
+        self._presence_bound_token = None
+        self._presence_bound_client = None
 
     def do_stop_capture(self):
         job = self.job
@@ -763,6 +819,9 @@ class MainWindow(QMainWindow):
         self._stats_timer = QTimer(self)
         self._stats_timer.setInterval(CAPTURE_STATS_INTERVAL_MS)
         self._stats_timer.timeout.connect(self.controller.poll_capture_stats)
+        self._presence_timer = QTimer(self)
+        self._presence_timer.setInterval(PRESENCE_TICK_INTERVAL_MS)
+        self._presence_timer.timeout.connect(self._tick_presence)
 
         self._quit_timer = QTimer(self)
         self._quit_timer.setInterval(100)
@@ -806,6 +865,8 @@ class MainWindow(QMainWindow):
         controller.binding_conflict.connect(self._show_binding_conflict)
         controller.binding_conflict_failed.connect(self._on_binding_conflict_failed)
         controller.binding_conflict_closed.connect(self._close_binding_conflict)
+        controller.local_presence_changed.connect(self._on_local_presence_changed)
+        controller.presence_confirmed.connect(self._on_presence_confirmed)
         controller.sessions_updated.connect(self.dashboard_page.update_sessions)
         controller.offline_changed.connect(self.dashboard_page.set_offline)
         controller.capture_started.connect(self.dashboard_page.start_run)
@@ -835,6 +896,17 @@ class MainWindow(QMainWindow):
             action.triggered.connect(self._open_permissions)
         self._on_diagnostics_changed(
             controller.diagnostics.enabled, controller.diagnostics.has_exportable())
+
+    def _tick_presence(self):
+        self.controller.run_async(self.controller.do_presence_tick)
+
+    def _on_local_presence_changed(self, snapshot):
+        self.controller.run_async(self.controller.do_presence_tick)
+
+    def _on_presence_confirmed(self, snapshot):
+        if (snapshot.get('state') == 'joined' and
+                self.controller.state in ('listing', 'capturing')):
+            self._poll_sessions()
 
     def _show_binding_conflict(self, bound_device):
         if self.binding_dialog is None:
@@ -1307,6 +1379,7 @@ class MainWindow(QMainWindow):
         self.controller.quitting = True
         self._login_timer.stop()
         self._session_timer.stop()
+        self._presence_timer.stop()
         self._update_timer.stop()
         if not self.controller.capturing:
             return True
@@ -1357,6 +1430,7 @@ class MainWindow(QMainWindow):
 
     def _prepare_exit(self):
         self._quitting = True
+        self._presence_timer.stop()
         self.controller.close_diagnostics()
         self.controller.stop_presence()
         self.popup_manager.hide_all()
@@ -1409,6 +1483,7 @@ class MainWindow(QMainWindow):
             self.stack.setCurrentWidget(self.dashboard_page)
         if state == 'login':
             self._login_timer.start()
+            self._presence_timer.stop()
             if self.controller.job is not None:
                 self._stats_timer.start()
             self.tray.set_state(color=IDLE_COLOR, label='未登录',
@@ -1418,16 +1493,19 @@ class MainWindow(QMainWindow):
         if state == 'listing':
             if not self.controller.capturing:
                 self.dashboard_page.stop_run()
+            self._presence_timer.start()
             self._session_timer.setInterval(SESSION_POLL_INTERVAL_MS)
             self._session_timer.start()
             self._poll_sessions()
         elif state == 'capturing':
+            self._presence_timer.start()
             self._session_timer.setInterval(SESSION_POLL_CAPTURING_MS)
             self._session_timer.start()
             self._stats_timer.start()
         elif state == 'update_required':
             self._session_timer.stop()
             self._login_timer.stop()
+            self._presence_timer.stop()
             if self.controller.job is None:
                 self._stats_timer.stop()
             self._sync_tray_update()

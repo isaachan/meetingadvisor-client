@@ -2,7 +2,7 @@
 
 - [x] **T106.1 · 登录设备名与换机绑定**：见[计划](docs/plans/2026-12-29-meeting-devices.md)。对齐 advisor v2.29：`/gui/login/start` 带本机 `device_name`；解析 `binding_conflict` 并展示旧机名（缺失显示「另一台电脑」），实现「移除旧电脑并绑定本机」`/gui/login/replace`、取消停止轮询及失败重试；旧机/撤销 token 401 立即停采停报回登录；不做旧版兼容。GUI 313 项单测、ruff/pyright 通过。
 - [x] **T106.2 · 本机 ByteView 会议状态检测与启动回放**：见[计划](docs/plans/2026-12-29-meeting-devices.md)。实现 macOS/Windows ByteView 日志定位、`rtc-sdk` 轮转文件合并与 FALCON 两层校验（唯一周期、1 秒门限、同场重入新周期、旧 leave 隔离）；启动先回放再续读，候选约 3 秒复核、明确离会立即停；断档/异常/缺证据一律 `unknown`；替换静音检测器作为在会/选场依据，Monterey 复用同一逻辑；Windows 路径/跨日/异常退出/断档为发布门禁。GUI 331 项、Monterey 43 项单测、两模块 ruff/pyright 通过；Windows 真机日志路径仍为发布门禁。
-- [ ] **T106.3 · `POST /gui/presence` 上报与重试**：见[计划](docs/plans/2026-12-29-meeting-devices.md)。字段严格校验（`meeting_id` 保持字符串、`left`/`unknown` 为 `null`）；变化立即发、运行期 5 秒心跳、串行发送最新状态不重放积压、失败退避；401/426 分别回登录/强制升级；发送未确认或失效时保持停采/待机，后台驻留与关闭客户端不解绑。
+- [x] **T106.3 · `POST /gui/presence` 上报与重试**：见[计划](docs/plans/2026-12-29-meeting-devices.md)。字段严格校验（`meeting_id` 保持字符串、`left`/`unknown` 为 `null`）；变化立即发、运行期 5 秒心跳、串行发送最新状态不重放积压、失败退避；401/426 分别回登录/强制升级；发送未确认或失效时保持停采/待机，后台驻留与关闭客户端不解绑。GUI 344 项、Monterey 43 项单测、两模块 ruff/pyright 通过。
 - [ ] **T106.4 · 会话门禁、自动上线与本地提示**：见[计划](docs/plans/2026-12-29-meeting-devices.md)。解析会话 `vc_meeting_id`；服务端 `recorder_command_args` 与本地本机状态/presence 双重门禁，`left`/`unknown`/上报失败立即停采；auto 会话仅自动连接偏好开启且本机确认目标会议时退避重连，`paused`/`draining` 停传；无本机候选明确提示原因，不得用云端唯一候选补齐。
 - [ ] **T106.5 · 设备绑定与 presence 验收、文档和发版准备**：见[计划](docs/plans/2026-12-29-meeting-devices.md)。更新 CONTRACT 至 v2.29 及 GUI/Monterey/README/release notes；覆盖 README 六场景与 CLIENT §5 八项联调验收；补齐 Windows/Monterey、跨日、异常退出、日志断档和双端双场实测；确认服务端 `GUI_MIN_SUPPORTED`，三包同一提交同版本发布。
 

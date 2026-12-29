@@ -60,7 +60,8 @@ class AppSmokeTests(unittest.TestCase):
         self.window._prepare_exit()
         self.diagnostics.stop()
         for timer in (self.window._login_timer, self.window._session_timer,
-                      self.window._stats_timer, self.window._quit_timer,
+                      self.window._stats_timer, self.window._presence_timer,
+                      self.window._quit_timer,
                       self.window._update_timer, self.window.tray._retry_timer):
             timer.stop()
         self.app.removeEventFilter(self.window)
@@ -1340,6 +1341,9 @@ class ScriptedClient:
         self.notifications_payload = {'notifications': [], 'next_cursor': None}
         self.notifications_error = None
         self.notifications_calls = []
+        self.presence_result = {'ok': True}
+        self.presence_error = None
+        self.presence_calls = []
 
     def login_start(self, device_name):
         self.device_name = device_name
@@ -1369,6 +1373,12 @@ class ScriptedClient:
         if self.notifications_error is not None:
             raise self.notifications_error
         return dict(self.notifications_payload)
+
+    def presence(self, token, state, meeting_id):
+        self.presence_calls.append((token, state, meeting_id))
+        if self.presence_error is not None:
+            raise self.presence_error
+        return dict(self.presence_result)
 
     def logout(self, token):
         return {'ok': True}

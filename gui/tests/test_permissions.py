@@ -83,7 +83,8 @@ class PermissionsFlowTests(unittest.TestCase):
     def tearDown(self):
         self.window._prepare_exit()
         for timer in (self.window._login_timer, self.window._session_timer,
-                      self.window._stats_timer, self.window._quit_timer,
+                      self.window._stats_timer, self.window._presence_timer,
+                      self.window._quit_timer,
                       self.window._update_timer, self.window.tray._retry_timer):
             timer.stop()
         self.app.removeEventFilter(self.window)

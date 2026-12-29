@@ -6,6 +6,7 @@ unchanged. macOS uses private local JSON files so app updates never require
 Keychain authorization. Other platforms retain the keyring-backed store.
 """
 
+import ipaddress
 import json
 import logging
 import os
@@ -13,6 +14,7 @@ import sys
 import tempfile
 import threading
 from pathlib import Path
+from urllib import parse
 
 LOG = logging.getLogger(__name__)
 
@@ -175,6 +177,7 @@ def default_store():
         store = KeyringConfigStore()
         migrate_legacy_service(store)
     upgrade_obsolete_default_url(store)
+    upgrade_local_dev_server_url(store)
     return store
 
 
@@ -212,6 +215,39 @@ def upgrade_obsolete_default_url(store):
     已废弃。命中的存量配置连同其设备凭据一起清掉，引导用户在新地址重新登录。
     """
     if store.get(KEY_SERVER_URL) in OBSOLETE_DEFAULT_SERVER_URLS:
+        store.set(KEY_SERVER_URL, DEFAULT_SERVER_URL)
+        store.delete(KEY_DEVICE_TOKEN)
+
+
+def _is_loopback_server_url(url):
+    if not isinstance(url, str) or not url.strip():
+        return False
+    try:
+        host = (parse.urlsplit(url.strip()).hostname or '').lower()
+    except ValueError:
+        return False
+    if not host:
+        return False
+    if host == 'localhost' or host.endswith('.localhost'):
+        return True
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return address.is_loopback or address.is_unspecified
+
+
+def upgrade_local_dev_server_url(store):
+    """把历史遗留的本机开发地址迁回默认服务器。
+
+    旧版设置页允许保存本机联调地址（如 ``http://127.0.0.1:8380``），0.1.19
+    起设置页不再提供修改入口。若继续沿用该地址，用户停掉本机服务后将永远
+    拿不到登录链接，并会连到本机开发认证应用。本地联调应改用
+    ``GUI_SERVER_URL`` 环境变量，不落盘。
+    """
+    url = store.get(KEY_SERVER_URL)
+    if _is_loopback_server_url(url):
+        LOG.info('resetting legacy local server url to default')
         store.set(KEY_SERVER_URL, DEFAULT_SERVER_URL)
         store.delete(KEY_DEVICE_TOKEN)
 

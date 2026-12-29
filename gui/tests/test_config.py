@@ -277,10 +277,40 @@ class LegacyServiceMigrationTests(unittest.TestCase):
 
     def test_keeps_custom_server_url(self):
         self.fake.items[(config.SERVICE, config.KEY_SERVER_URL)] = \
-            'http://127.0.0.1:8380'
+            'https://custom.internal'
         store = config.KeyringConfigStore()
         config.upgrade_obsolete_default_url(store)
-        self.assertEqual(store.get(config.KEY_SERVER_URL), 'http://127.0.0.1:8380')
+        config.upgrade_local_dev_server_url(store)
+        self.assertEqual(store.get(config.KEY_SERVER_URL), 'https://custom.internal')
+
+    def test_upgrades_local_dev_server_url_and_drops_token(self):
+        for local in ('http://127.0.0.1:8380', 'http://localhost:8000/',
+                      'http://[::1]:8000', 'http://0.0.0.0:8380',
+                      'https://127.0.0.2:9000'):
+            with self.subTest(local=local):
+                store = config.MemoryConfigStore()
+                config.save_server_url(store, local)
+                config.save_device_token(store, 'dt-local')
+                config.upgrade_local_dev_server_url(store)
+                self.assertEqual(store.get(config.KEY_SERVER_URL),
+                                 config.DEFAULT_SERVER_URL)
+                self.assertIsNone(store.get(config.KEY_DEVICE_TOKEN))
+
+    def test_keeps_remote_server_url_when_upgrading_local_dev(self):
+        store = config.MemoryConfigStore()
+        config.save_server_url(store, 'https://advisor.internal')
+        config.save_device_token(store, 'dt-remote')
+        config.upgrade_local_dev_server_url(store)
+        self.assertEqual(store.get(config.KEY_SERVER_URL), 'https://advisor.internal')
+        self.assertEqual(store.get(config.KEY_DEVICE_TOKEN), 'dt-remote')
+
+    def test_default_store_upgrades_local_dev_server_url(self):
+        self.fake.items[(config.SERVICE, config.KEY_SERVER_URL)] = 'http://127.0.0.1:8380'
+        self.fake.items[(config.SERVICE, config.KEY_DEVICE_TOKEN)] = 'dt-local'
+        with mock.patch('gui.config.sys.platform', 'win32'):
+            store = config.default_store()
+        self.assertEqual(store.get(config.KEY_SERVER_URL), config.DEFAULT_SERVER_URL)
+        self.assertIsNone(store.get(config.KEY_DEVICE_TOKEN))
 
     def test_keyring_failure_falls_back_without_crash(self):
         store = config.KeyringConfigStore()

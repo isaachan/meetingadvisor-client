@@ -26,6 +26,11 @@ def sdk_leave(stamp, room=ROOM, uid=UID, sid=SID1):
             f'room_id:{room}, user_id:{uid}, session_id:{sid}').encode()
 
 
+def sdk_unkeyed_leave(stamp, room=ROOM):
+    return (f'{stamp}[RTCRoom][I][20161907](rtc_room.cc:397): LeaveRoom: '
+            f'room_id:{room}, user_id:, session_id:').encode()
+
+
 def falcon_join(stamp, room=ROOM, uid=UID):
     return (f'{stamp} - 123 - I - [BYTEVIEW-BYTERTC]: '
             f'JoinRoom roomID:{room} uid:{uid}').encode()
@@ -174,6 +179,20 @@ class WatcherTests(unittest.TestCase):
         with self.fx.falcon.open('ab') as stream:
             stream.write(b'10:31:00.000 - 123 - I - [BYTEVIEW-BYTERTC]: join')
         self.assertEqual(watcher.refresh()['state'], 'unknown')
+
+    def test_unkeyed_leave_with_empty_fields_does_not_gap(self):
+        self.fx.sdk('103000', [
+            sdk_unkeyed_leave('10:20:00.000'),
+            sdk_join('10:30:40.000'),
+        ])
+        self.fx.falcon_lines([falcon_join('10:30:40.100'),
+                              falcon_success('10:30:40.200')])
+        watcher = self.watcher()
+        self.assertEqual(watcher.refresh()['state'], 'joined')
+        self.fx.sdk('103000', [sdk_unkeyed_leave('15:41:47.770')], append=True)
+        state = watcher.refresh()
+        self.assertEqual(state, {'state': 'joined', 'meeting_id': ROOM,
+                                 'reason': 'joined'})
 
     def test_truncation_and_removed_files_reset_to_unknown(self):
         sdk = self.fx.sdk('103000', [sdk_join('10:30:40.000')])

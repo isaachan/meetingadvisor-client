@@ -1,5 +1,6 @@
 # 待办
 
+- [x] **T106.6 · 忽略空的 LeaveRoom 行避免本机状态误报日志断档**（2026-12-29）：真实飞书 RTC 日志存在 `user_id:`/`session_id:` 为空的 `LeaveRoom` 行，此前被判为 `unkeyed_leave` 计入 issues 导致 `_gap=True`、本机状态永久 `unknown`；现在无 key 的 leave 不再算断档，仍保留 `ignored_ack`/不完整行/重复/未配对/层间冲突等既有校验；新增真实格式空字段 LeaveRoom 回归，GUI 全量单测、ruff、pyright 通过。
 - [x] **T106.1 · 登录设备名与换机绑定**：见[计划](docs/plans/2026-12-29-meeting-devices.md)。对齐 advisor v2.29：`/gui/login/start` 带本机 `device_name`；解析 `binding_conflict` 并展示旧机名（缺失显示「另一台电脑」），实现「移除旧电脑并绑定本机」`/gui/login/replace`、取消停止轮询及失败重试；旧机/撤销 token 401 立即停采停报回登录；不做旧版兼容。GUI 313 项单测、ruff/pyright 通过。
 - [x] **T106.2 · 本机 ByteView 会议状态检测与启动回放**：见[计划](docs/plans/2026-12-29-meeting-devices.md)。实现 macOS/Windows ByteView 日志定位、`rtc-sdk` 轮转文件合并与 FALCON 两层校验（唯一周期、1 秒门限、同场重入新周期、旧 leave 隔离）；启动先回放再续读，候选约 3 秒复核、明确离会立即停；断档/异常/缺证据一律 `unknown`；替换静音检测器作为在会/选场依据，Monterey 复用同一逻辑；Windows 路径/跨日/异常退出/断档为发布门禁。GUI 331 项、Monterey 43 项单测、两模块 ruff/pyright 通过；Windows 真机日志路径仍为发布门禁。
 - [x] **T106.3 · `POST /gui/presence` 上报与重试**：见[计划](docs/plans/2026-12-29-meeting-devices.md)。字段严格校验（`meeting_id` 保持字符串、`left`/`unknown` 为 `null`）；变化立即发、运行期 5 秒心跳、串行发送最新状态不重放积压、失败退避；401/426 分别回登录/强制升级；发送未确认或失效时保持停采/待机，后台驻留与关闭客户端不解绑。GUI 344 项、Monterey 43 项单测、两模块 ruff/pyright 通过。

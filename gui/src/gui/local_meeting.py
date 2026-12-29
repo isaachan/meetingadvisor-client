@@ -240,7 +240,7 @@ class ByteViewLogWatcher:
             day = _file_date(path)
             for line in tail.read_complete_lines():
                 event, issue = parse_rtc_line(line + b'\n', day) if day else (None, 'bad_name')
-                if issue:
+                if issue and issue != 'unkeyed_leave':
                     issues += 1
                 if event is not None:
                     sdk_events.append(event)

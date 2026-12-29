@@ -1,5 +1,11 @@
 # 待办
 
+- [x] **T106.1 · 登录设备名与换机绑定**：见[计划](docs/plans/2026-12-29-meeting-devices.md)。对齐 advisor v2.29：`/gui/login/start` 带本机 `device_name`；解析 `binding_conflict` 并展示旧机名（缺失显示「另一台电脑」），实现「移除旧电脑并绑定本机」`/gui/login/replace`、取消停止轮询及失败重试；旧机/撤销 token 401 立即停采停报回登录；不做旧版兼容。GUI 313 项单测、ruff/pyright 通过。
+- [ ] **T106.2 · 本机 ByteView 会议状态检测与启动回放**：见[计划](docs/plans/2026-12-29-meeting-devices.md)。实现 macOS/Windows ByteView 日志定位、`rtc-sdk` 轮转文件合并与 FALCON 两层校验（唯一周期、1 秒门限、同场重入新周期、旧 leave 隔离）；启动先回放再续读，候选约 3 秒复核、明确离会立即停；断档/异常/缺证据一律 `unknown`；替换静音检测器作为在会/选场依据，Monterey 复用同一逻辑；Windows 路径/跨日/异常退出/断档为发布门禁。
+- [ ] **T106.3 · `POST /gui/presence` 上报与重试**：见[计划](docs/plans/2026-12-29-meeting-devices.md)。字段严格校验（`meeting_id` 保持字符串、`left`/`unknown` 为 `null`）；变化立即发、运行期 5 秒心跳、串行发送最新状态不重放积压、失败退避；401/426 分别回登录/强制升级；发送未确认或失效时保持停采/待机，后台驻留与关闭客户端不解绑。
+- [ ] **T106.4 · 会话门禁、自动上线与本地提示**：见[计划](docs/plans/2026-12-29-meeting-devices.md)。解析会话 `vc_meeting_id`；服务端 `recorder_command_args` 与本地本机状态/presence 双重门禁，`left`/`unknown`/上报失败立即停采；auto 会话仅自动连接偏好开启且本机确认目标会议时退避重连，`paused`/`draining` 停传；无本机候选明确提示原因，不得用云端唯一候选补齐。
+- [ ] **T106.5 · 设备绑定与 presence 验收、文档和发版准备**：见[计划](docs/plans/2026-12-29-meeting-devices.md)。更新 CONTRACT 至 v2.29 及 GUI/Monterey/README/release notes；覆盖 README 六场景与 CLIENT §5 八项联调验收；补齐 Windows/Monterey、跨日、异常退出、日志断档和双端双场实测；确认服务端 `GUI_MIN_SUPPORTED`，三包同一提交同版本发布。
+
 - [x] **T105 · 发布流水线提速：质量与发布改用托管 runner**（2026-12-28）：见[计划](docs/plans/2026-12-28-release-speedup.md)。`GUI release` 的 `check`、`release` 改用 GitHub 托管 `ubuntu-latest`，`quality` 固定托管 Ubuntu 并行跑 4 个矩阵任务并移除 self-hosted runner 输入/分支；`build-macos` 保留本机 `macos-arm64`、`build-windows` 保留 `windows-latest`；`GUI release retry` 改为识别任意作业因 runner 未分配被取消；同步 AGENTS 与 release skill；新增 retry 判定回归，GUI 306 项单测、ruff/pyright 通过。
 - [x] **T104 · 移除客户端悬浮状态文字提示**（2026-12-28）：会参谋悬浮球不再设置包含会议与麦克风状态的 tooltip，鼠标移到客户端上不显示任何状态文案，仅由颜色与麦克风图案表达；删除首页页面对应的 tooltip 文案拼接与已无用的 `mic_uplink_hint` 状态，更新冒烟回归断言 icon tooltip 为空；GUI 303 项单测、ruff/pyright 通过。
 - [x] **T103 · Windows 客户端仅驻留托盘、不显示任务栏按钮**（2026-12-28）：显示非弹出顶层窗口时设置 `WS_EX_TOOLWINDOW` 并移除 `WS_EX_APPWINDOW`，隐藏任务栏与 Alt+Tab 入口，仅保留通知区域图标；托盘不可用时关闭主窗口先恢复任务栏按钮再最小化；同步 Windows/GUI 文档与平台、窗口事件回归；GUI 303 项、Monterey 43 项单测及两模块 ruff/pyright 通过。

@@ -8,11 +8,20 @@ from gui.login import LoginFlow
 class FakeClient:
     def __init__(self):
         self.poll_results = []
+        self.replace_results = []
         self.start_result = {'login_url': 'https://accounts.feishu.cn/x',
                              'device_code': 'dc-1', 'expires_at': 1.0}
 
-    def login_start(self):
+    def login_start(self, device_name):
+        self.device_name = device_name
         return dict(self.start_result)
+
+    def login_replace(self, device_code):
+        self.replace_codes = getattr(self, 'replace_codes', []) + [device_code]
+        result = self.replace_results.pop(0)
+        if isinstance(result, Exception):
+            raise result
+        return dict(result)
 
     def login_poll(self, device_code):
         result = self.poll_results.pop(0)
@@ -84,6 +93,65 @@ class LoginFlowTests(unittest.TestCase):
         flow = LoginFlow(client)
         flow.begin()
         self.assertEqual(flow.tick()['state'], 'expired')
+
+    def test_begin_sends_host_device_name(self):
+        from gui.login import MAX_DEVICE_NAME_LENGTH, default_device_name
+        name = default_device_name()
+        self.assertTrue(1 <= len(name) <= MAX_DEVICE_NAME_LENGTH)
+        client = FakeClient()
+        flow = LoginFlow(client)
+        flow.begin()
+        self.assertEqual(client.device_name, name)
+        with self.subTest(name='explicit'):
+            flow = LoginFlow(client, device_name='Kai-MacBook-Pro')
+            flow.begin()
+            self.assertEqual(client.device_name, 'Kai-MacBook-Pro')
+
+    def test_binding_conflict_pauses_polling_and_replace_completes(self):
+        from gui.api import ApiError
+        client = FakeClient()
+        client.poll_results = [{'status': 'binding_conflict',
+                                'bound_device': {'name': 'Old-Mac',
+                                                 'bound_at': 1766380000}}]
+        flow = LoginFlow(client)
+        flow.begin()
+        conflict = flow.tick()
+        self.assertEqual(conflict['state'], 'binding_conflict')
+        self.assertEqual(conflict['bound_device']['name'], 'Old-Mac')
+        self.assertTrue(flow.awaiting_action)
+        # Paused polling must not consume another server poll.
+        self.assertEqual(flow.tick()['state'], 'binding_conflict')
+        client.replace_results = [{'status': 'completed', 'device_token': 'dt-new',
+                                   'user': {'open_id': 'ou_A'}}]
+        done = flow.replace()
+        self.assertEqual(done['state'], 'completed')
+        self.assertEqual(done['device_token'], 'dt-new')
+        self.assertEqual(client.replace_codes, ['dc-1'])
+        self.assertFalse(flow.in_progress)
+
+    def test_binding_conflict_null_name_and_replace_failure_retry(self):
+        client = FakeClient()
+        client.poll_results = [{'status': 'binding_conflict', 'bound_device': {}}]
+        flow = LoginFlow(client)
+        flow.begin()
+        self.assertIsNone(flow.tick()['bound_device']['name'])
+        client.replace_results = [NetworkError('down'), ApiError(503, 'internal', 'x'),
+                                  {'status': 'completed', 'device_token': 'dt-2'}]
+        for _ in range(2):
+            self.assertEqual(flow.replace()['state'], 'replace_failed')
+            self.assertTrue(flow.awaiting_action)
+        self.assertEqual(flow.replace()['state'], 'completed')
+        self.assertEqual(len(client.replace_codes), 3)
+
+    def test_cancel_keeps_empty_and_stops_polling(self):
+        client = FakeClient()
+        client.poll_results = [{'status': 'binding_conflict', 'bound_device': {'name': None}}]
+        flow = LoginFlow(client)
+        flow.begin()
+        flow.tick()
+        flow.cancel()
+        self.assertFalse(flow.in_progress)
+        self.assertFalse(flow.awaiting_action)
 
     def test_tick_without_begin_raises(self):
         with self.assertRaises(RuntimeError):

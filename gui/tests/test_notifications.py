@@ -139,7 +139,7 @@ class FakeClient:
             return self.notifications_payloads.pop(0)
         return {'notifications': [], 'next_cursor': after}
 
-    def login_start(self):
+    def login_start(self, device_name):
         return {'login_url': 'https://accounts.feishu.cn/x',
                 'device_code': 'dc-1', 'expires_at': 1.0}
 

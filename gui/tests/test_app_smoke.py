@@ -194,6 +194,45 @@ class AppSmokeTests(unittest.TestCase):
         self.assertEqual(restarted.state, 'login')
         self.assertIsNone(config_mod.FileConfigStore(root).get(config_mod.KEY_DEVICE_TOKEN))
 
+    def test_login_binding_conflict_dialog_fallback_name_and_replace_failure(self):
+        from gui.login import default_device_name
+        self.controller.do_boot()
+        self.assertEqual(self.client.device_name, default_device_name())
+        self.client.poll_result = {'status': 'binding_conflict',
+                                   'bound_device': {'name': None, 'bound_at': 1}}
+        self.controller.do_login_tick()
+        self.assertEqual(self.controller.state, 'login')
+        dialog = self.window.binding_dialog
+        self.assertIsNotNone(dialog)
+        self.assertEqual(dialog.bound_device_name, '另一台电脑')
+        self.assertIn('另一台电脑', dialog.message_label.text())
+        self.client.replace_result = NetworkError('down')
+        self.controller.do_replace_device()
+        self.assertEqual(dialog.status_label.text(), '移除旧电脑失败，请重试')
+        self.assertTrue(dialog.confirm_button.isEnabled())
+        self.assertEqual(self.controller.state, 'login')
+        self.client.replace_result = {'status': 'completed', 'device_token': 'dt-new',
+                                      'user': {'open_id': 'ou_A'}}
+        self.controller.do_replace_device()
+        self.assertEqual(self.controller.state, 'listing')
+        self.assertEqual(config_mod.load_state(self.store)['device_token'], 'dt-new')
+        self.assertIsNone(self.window.binding_dialog)
+
+    def test_login_binding_conflict_cancel_stops_polling_and_keeps_binding(self):
+        self.controller.do_boot()
+        self.client.poll_result = {'status': 'binding_conflict',
+                                   'bound_device': {'name': 'Old-Mac'}}
+        self.controller.do_login_tick()
+        self.assertEqual(self.window.binding_dialog.bound_device_name, 'Old-Mac')
+        self.window._cancel_binding_conflict()
+        self.assertIsNone(self.window.binding_dialog)
+        self.assertFalse(self.controller.flow.in_progress)
+        self.assertIsNone(config_mod.load_state(self.store)['device_token'])
+        self.assertEqual(self.controller.state, 'login')
+        self.client.poll_result = {'status': 'completed', 'device_token': 'dt-x'}
+        self.controller.do_login_tick()
+        self.assertEqual(self.controller.state, 'login')
+
     def test_login_start_upgrade_required_enters_update_state(self):
         self.client.start_error = ApiError(426, 'upgrade_required', 'x',
                                            min_supported='0.1.6')
@@ -1284,6 +1323,7 @@ class AppSmokeTests(unittest.TestCase):
 class ScriptedClient:
     def __init__(self):
         self.poll_result = {'status': 'pending'}
+        self.replace_result = {'status': 'pending'}
         self.sessions_error = None
         self.start_error = None
         self.sessions_payload = {'user': {'open_id': 'ou_A', 'name': 'Kai Han',
@@ -1299,7 +1339,8 @@ class ScriptedClient:
         self.notifications_error = None
         self.notifications_calls = []
 
-    def login_start(self):
+    def login_start(self, device_name):
+        self.device_name = device_name
         if self.start_error is not None:
             raise self.start_error
         return {'login_url': 'https://accounts.feishu.cn/open-apis/authen/v1/'
@@ -1310,6 +1351,11 @@ class ScriptedClient:
         if isinstance(self.poll_result, Exception):
             raise self.poll_result
         return dict(self.poll_result)
+
+    def login_replace(self, device_code):
+        if isinstance(self.replace_result, Exception):
+            raise self.replace_result
+        return dict(self.replace_result)
 
     def sessions(self, token):
         if self.sessions_error is not None:

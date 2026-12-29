@@ -27,7 +27,8 @@ from .login import LoginFlow
 from .permissions import all_granted, default_permissions, screen_permission_error
 from .sessions import normalize_sessions
 from .auto_online import AutoReconnect, LocalMeetingPresence
-from .ui.pages import DashboardPage, LoginPage, SettingsDialog
+from .ui.pages import (BindingConflictDialog, DashboardPage, LoginPage,
+                       SettingsDialog)
 from .ui.permissions import PermissionsDialog
 from .ui.popup import PopupManager
 from .ui.tray import IDLE_COLOR, TrayIcon, brand_icon
@@ -59,6 +60,9 @@ class Controller(QObject):
     page_changed = Signal(str)          # settings|login|listing|capturing|update_required
     login_started = Signal(dict)        # {login_url, device_code, expires_at}
     login_status = Signal(str)          # human text for the login page
+    binding_conflict = Signal(dict)     # bound_device when login hits an existing device
+    binding_conflict_failed = Signal(str)
+    binding_conflict_closed = Signal()
     sessions_updated = Signal(dict)     # normalized snapshot
     offline_changed = Signal(bool)
     update_required = Signal(dict)      # announced once per process {min_supported, ...}
@@ -111,6 +115,7 @@ class Controller(QObject):
         self.update_info = None
         self._auto_attempted_session_id = None
         self._settings_return_state = 'listing'
+        self._binding_conflict_shown = False
         self._worker_lock = threading.Lock()
 
     @property
@@ -198,6 +203,7 @@ class Controller(QObject):
     def _start_login(self):
         assert self.client is not None
         self.flow = LoginFlow(self.client)
+        self._binding_conflict_shown = False
         try:
             start = self.flow.begin()
         except ApiError as exc:
@@ -232,14 +238,52 @@ class Controller(QObject):
         elif event['state'] == 'expired':
             self._start_login()  # refresh the login link automatically
             self.login_status.emit('登录链接已过期，已自动换新，请重新打开链接')
+        elif event['state'] == 'binding_conflict':
+            if not self._binding_conflict_shown:
+                self._binding_conflict_shown = True
+                bound = event.get('bound_device')
+                if not isinstance(bound, dict):
+                    bound = {}
+                name = bound.get('name') or '另一台电脑'
+                self.login_status.emit(f'该账号已绑定「{name}」，请确认是否移除旧电脑并绑定本机')
+                self.binding_conflict.emit(dict(bound))
         elif event['state'] == 'completed':
-            LOG.info('login completed')
-            config_mod.save_device_token(self.store, event['device_token'])
-            self.token = event['device_token']
-            self.flow = None
-            self._notifications_supported = True
-            self._enter('listing')
+            self._login_completed(event)
         return event
+
+    def _login_completed(self, event):
+        LOG.info('login completed')
+        config_mod.save_device_token(self.store, event['device_token'])
+        self.token = event['device_token']
+        self.flow = None
+        self._binding_conflict_shown = False
+        self._notifications_supported = True
+        self._enter('listing')
+
+    def do_replace_device(self):
+        if self.flow is None or not self.flow.awaiting_action:
+            return None
+        event = self.flow.replace()
+        if event['state'] == 'completed':
+            self.binding_conflict_closed.emit()
+            self._login_completed(event)
+        elif event['state'] == 'upgrade_required':
+            self.binding_conflict_closed.emit()
+            self.enter_update_required({'min_supported': event.get('min_supported')})
+        elif event['state'] == 'expired':
+            self.binding_conflict_closed.emit()
+            self._start_login()
+            self.login_status.emit('登录链接已过期，已自动换新，请重新打开链接')
+        elif event['state'] == 'replace_failed':
+            self.binding_conflict_failed.emit('移除旧电脑失败，请重试')
+        return event
+
+    def do_cancel_binding_conflict(self):
+        if self.flow is not None and self.flow.awaiting_action:
+            self.flow.cancel()
+        self._binding_conflict_shown = False
+        self.binding_conflict_closed.emit()
+        self.login_status.emit('已取消换机，请重新获取登录链接后重试')
 
     def do_poll_sessions(self):
         if self.token is None:
@@ -634,6 +678,7 @@ class MainWindow(QMainWindow):
         self._recommended_dialog = None
         self._force_dialog = None
         self._download_dialog = None
+        self.binding_dialog = None
         self.permissions_dialog = None
         self.updater = updater if updater is not None else Updater(
             controller.store, __version__, parent=self)
@@ -706,6 +751,9 @@ class MainWindow(QMainWindow):
         controller.login_started.connect(
             lambda start: self.login_page.show_login(start['login_url']))
         controller.login_status.connect(self.login_page.set_status)
+        controller.binding_conflict.connect(self._show_binding_conflict)
+        controller.binding_conflict_failed.connect(self._on_binding_conflict_failed)
+        controller.binding_conflict_closed.connect(self._close_binding_conflict)
         controller.sessions_updated.connect(self.dashboard_page.update_sessions)
         controller.offline_changed.connect(self.dashboard_page.set_offline)
         controller.capture_started.connect(self.dashboard_page.start_run)
@@ -735,6 +783,50 @@ class MainWindow(QMainWindow):
             action.triggered.connect(self._open_permissions)
         self._on_diagnostics_changed(
             controller.diagnostics.enabled, controller.diagnostics.has_exportable())
+
+    def _show_binding_conflict(self, bound_device):
+        if self.binding_dialog is None:
+            dialog = BindingConflictDialog(bound_device, self)
+            dialog.confirm.connect(self._confirm_binding_conflict)
+            dialog.cancel.connect(self._cancel_binding_conflict)
+            dialog.finished.connect(lambda _code: self._clear_binding_dialog(dialog))
+            self.binding_dialog = dialog
+        else:
+            name = bound_device.get('name') or '另一台电脑'
+            self.binding_dialog.bound_device_name = name
+            self.binding_dialog.message_label.setText(
+                f'该账号已绑定「{name}」。\n是否移除旧电脑并绑定本机？')
+        self.binding_dialog.set_busy(False)
+        self.binding_dialog.set_status('')
+        self.binding_dialog.show()
+        self._activate_foreground()
+        self.binding_dialog.raise_()
+        self.binding_dialog.activateWindow()
+
+    def _confirm_binding_conflict(self):
+        if self.binding_dialog is not None:
+            self.binding_dialog.set_busy(True)
+            self.binding_dialog.set_status('正在移除旧电脑…')
+        self.controller.run_async(self.controller.do_replace_device)
+
+    def _cancel_binding_conflict(self):
+        self.controller.do_cancel_binding_conflict()
+        self._close_binding_conflict()
+
+    def _on_binding_conflict_failed(self, message):
+        if self.binding_dialog is not None:
+            self.binding_dialog.set_busy(False)
+            self.binding_dialog.set_status(message)
+
+    def _close_binding_conflict(self):
+        if self.binding_dialog is not None:
+            dialog = self.binding_dialog
+            self.binding_dialog = None
+            dialog.close()
+
+    def _clear_binding_dialog(self, dialog):
+        if self.binding_dialog is dialog:
+            self.binding_dialog = None
 
     def _on_diagnostics_changed(self, enabled, has_exportable):
         self.settings_page.set_diagnostics(
@@ -1221,6 +1313,7 @@ class MainWindow(QMainWindow):
         self._close_recommended_dialog()
         self._close_force_dialog()
         self._close_download_dialog()
+        self._close_binding_conflict()
         self.settings_dialog.close()
 
     def _resume_after_update(self):
@@ -1256,6 +1349,8 @@ class MainWindow(QMainWindow):
             self._open_settings()
             return
         self.settings_dialog.hide()
+        if state != 'login':
+            self._close_binding_conflict()
         if state == 'login':
             self.stack.setCurrentWidget(self.login_page)
         else:

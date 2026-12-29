@@ -139,6 +139,11 @@ class _Handler(BaseHTTPRequestHandler):
             self._reply(200, {'login_url': 'https://accounts.feishu.cn/x',
                               'device_code': 'dc-pending', 'expires_at': 1.0})
             return
+        if parsed.path == '/gui/login/replace':
+            impl.requests.append(('replace', body))
+            self._reply(200, {'status': 'completed', 'device_token': 'dt-new',
+                              'user': {'open_id': 'ou_A'}})
+            return
         if parsed.path == '/gui/logout':
             impl.requests.append(('logout', self.headers.get('Authorization')))
             self._reply(200, {'ok': True})
@@ -159,7 +164,7 @@ class ApiClientTests(unittest.TestCase):
                 GuiApiClient(bad)
 
     def test_login_start_and_poll(self):
-        start = self.client.login_start()
+        start = self.client.login_start('Kai-MacBook-Pro')
         self.assertEqual(start['device_code'], 'dc-pending')
         self.assertTrue(start['login_url'].startswith('https://'))
         self.assertEqual(self.client.login_poll('dc-pending'), {'status': 'pending'})
@@ -170,13 +175,13 @@ class ApiClientTests(unittest.TestCase):
     def test_requests_carry_client_version(self):
         from gui import __version__
 
-        self.client.login_start()
+        self.client.login_start('Kai-MacBook-Pro')
         self.assertEqual(self.server.versions[-1], __version__)
 
     def test_custom_client_version(self):
         client = GuiApiClient(f'http://127.0.0.1:{self.server.port}',
                               opener=OPENER.open, client_version='9.9.9')
-        client.login_start()
+        client.login_start('Kai-MacBook-Pro')
         self.assertEqual(self.server.versions[-1], '9.9.9')
 
     def test_upgrade_required_exposes_min_supported(self):
@@ -237,10 +242,19 @@ class ApiClientTests(unittest.TestCase):
         self.assertEqual(result, {'ok': True})
         self.assertEqual(self.server.requests[-1], ('logout', 'Bearer dt-x'))
 
+    def test_login_start_sends_device_name_and_replace_uses_device_code(self):
+        self.client.login_start('Kai-MacBook-Pro')
+        self.assertEqual(self.server.requests[-1],
+                         ('start', {'device_name': 'Kai-MacBook-Pro'}))
+        done = self.client.login_replace('dc-1')
+        self.assertEqual(done['status'], 'completed')
+        self.assertEqual(self.server.requests[-1],
+                         ('replace', {'device_code': 'dc-1'}))
+
     def test_network_error_on_dead_port(self):
         dead = GuiApiClient('http://127.0.0.1:1', opener=OPENER.open, timeout=0.5)
         with self.assertRaises(NetworkError):
-            dead.login_start()
+            dead.login_start('Kai-MacBook-Pro')
 
 
 if __name__ == '__main__':

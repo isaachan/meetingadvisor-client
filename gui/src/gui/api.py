@@ -100,11 +100,21 @@ class GuiApiClient:
             raise NetworkError('unexpected payload shape')
         return payload
 
-    def login_start(self):
-        return self._call('POST', '/gui/login/start', body={})
+    def login_start(self, device_name):
+        return self._call('POST', '/gui/login/start',
+                          body={'device_name': device_name})
 
     def login_poll(self, device_code):
         return self._call('GET', '/gui/login/poll?device_code=' + parse.quote(device_code))
+
+    def login_replace(self, device_code):
+        return self._call('POST', '/gui/login/replace',
+                          body={'device_code': device_code})
+
+    def presence(self, device_token, state, meeting_id):
+        return self._call('POST', '/gui/presence',
+                          body={'state': state, 'meeting_id': meeting_id},
+                          token=device_token)
 
     def sessions(self, device_token):
         return self._call('GET', '/gui/sessions', token=device_token)

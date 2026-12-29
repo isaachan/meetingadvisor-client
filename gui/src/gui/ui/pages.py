@@ -152,6 +152,47 @@ class LoginPage(QWidget):
         self.status_label.setText(text)
 
 
+class BindingConflictDialog(QDialog):
+    confirm = Signal()
+    cancel = Signal()
+
+    def __init__(self, bound_device, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle('已绑定另一台电脑')
+        self.setModal(False)
+        self.setStyleSheet(BASE_STYLE)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(24, 20, 24, 20)
+        layout.setSpacing(16)
+        name = (bound_device or {}).get('name') or '另一台电脑'
+        self.bound_device_name = name
+        self.message_label = QLabel(f'该账号已绑定「{name}」。\n是否移除旧电脑并绑定本机？')
+        self.message_label.setWordWrap(True)
+        self.message_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(self.message_label)
+        self.status_label = QLabel('')
+        self.status_label.setWordWrap(True)
+        self.status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(self.status_label)
+        buttons = QHBoxLayout()
+        buttons.addStretch(1)
+        self.cancel_button = QPushButton('取消')
+        self.cancel_button.clicked.connect(self.cancel.emit)
+        buttons.addWidget(self.cancel_button)
+        self.confirm_button = QPushButton('移除旧电脑并绑定本机')
+        self.confirm_button.clicked.connect(self.confirm.emit)
+        buttons.addWidget(self.confirm_button)
+        buttons.addStretch(1)
+        layout.addLayout(buttons)
+
+    def set_status(self, text):
+        self.status_label.setText(text)
+
+    def set_busy(self, busy):
+        self.confirm_button.setEnabled(not busy)
+        self.cancel_button.setEnabled(not busy)
+
+
 class StatusOrb(QWidget):
     """Grey/no session, red/disconnected, green/connected; mic slash on mute."""
 

@@ -74,7 +74,8 @@ class PermissionsFlowTests(unittest.TestCase):
         self.factory = Mock(return_value=self.job)
         self.controller = Controller(self.store, permissions=self.permissions,
                                      client_factory=lambda: self.client,
-                                     job_factory=self.factory)
+                                     job_factory=self.factory,
+                                     local_presence=lambda: True)
         self.window = MainWindow(self.controller)
         self.controller.run_async = Mock()
         self.dialog = self.window.permissions_dialog

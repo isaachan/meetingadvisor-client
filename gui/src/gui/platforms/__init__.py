@@ -40,6 +40,11 @@ def notification_root() -> Path:
     return _impl().notification_root()
 
 
+def presence_log_root():
+    """Directory containing ByteView native RTC/FALCON logs, if known."""
+    return _impl().presence_log_root()
+
+
 def update_root() -> Path:
     """Where downloaded update archives are staged (not the install dir)."""
     return _impl().update_root()

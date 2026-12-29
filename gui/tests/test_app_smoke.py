@@ -49,7 +49,8 @@ class AppSmokeTests(unittest.TestCase):
         self.controller = Controller(
             self.store, client_factory=lambda: self.client,
             job_factory=lambda args, out_root: FakeJob(args),
-            capture_out_root=self._temp.name, diagnostics=self.diagnostics)
+            capture_out_root=self._temp.name, diagnostics=self.diagnostics,
+            local_presence=lambda: True)
         self.window = MainWindow(self.controller)
         # Tests drive synchronous core methods; no background HTTP workers.
         self.controller.run_async = lambda work: None
@@ -185,7 +186,8 @@ class AppSmokeTests(unittest.TestCase):
                                    'user': {'open_id': 'ou_A'}}
         self.controller.do_login_tick()
         restarted = Controller(config_mod.FileConfigStore(root),
-                               client_factory=lambda: self.client)
+                               client_factory=lambda: self.client,
+                               local_presence=lambda: True)
         restarted.do_boot()
         self.assertEqual(restarted.state, 'listing')
         self.assertEqual(restarted.token, 'dt-file')

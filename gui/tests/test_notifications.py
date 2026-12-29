@@ -164,7 +164,8 @@ class NotificationControllerTests(unittest.TestCase):
             notifications_root=self.root,
             capture_out_root=self.temporary.name,
             diagnostics_root=Path(self.temporary.name) / 'diag',
-            log_dir=Path(self.temporary.name) / 'logs')
+            log_dir=Path(self.temporary.name) / 'logs',
+            local_presence=lambda: True)
         self.controller.token = 'dt-1'
         self.controller.client = self.client
         self.popped = []
@@ -298,7 +299,8 @@ class NotificationControllerTests(unittest.TestCase):
             notifications_root=self.root,
             capture_out_root=self.temporary.name,
             diagnostics_root=Path(self.temporary.name) / 'diag',
-            log_dir=Path(self.temporary.name) / 'logs')
+            log_dir=Path(self.temporary.name) / 'logs',
+            local_presence=lambda: True)
         self.assertTrue(restarted.notification_store.is_seen('n1'))
         stored = json.loads((self.root / 'notifications.json').read_text())
         self.assertEqual(stored, {'seen': ['n1']})

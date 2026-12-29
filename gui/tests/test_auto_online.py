@@ -4,7 +4,8 @@ import unittest
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from gui import config
-from gui.auto_online import AutoReconnect, LocalMeetingPresence
+from gui.auto_online import AutoReconnect
+from gui.local_meeting import LocalMeetingPresence
 from gui.sessions import normalize_sessions
 from test_app_smoke import PYSIDE_READY, FakeJob, ScriptedClient
 
@@ -26,23 +27,28 @@ class AutomaticPolicyTests(unittest.TestCase):
         policy.attempted()
         self.assertTrue(policy.ready('s-2'))
 
-    def test_presence_is_lazy_and_rejects_stale_or_absent_evidence(self):
-        class Detector:
-            state = {'in_meeting': True, 'source': 'AX'}
-            started = stopped = False
-            def start(self): self.started = True
-            def stop(self): self.stopped = True
-            def get_state(self): return self.state
-        detector = Detector()
-        presence = LocalMeetingPresence(detector_factory=lambda: detector)
-        self.assertFalse(detector.started)
-        self.assertTrue(presence())
-        detector.state = {'in_meeting': True, 'source': 'stale'}
-        self.assertFalse(presence())
-        detector.state = {'in_meeting': False, 'source': 'AX'}
-        self.assertFalse(presence())
+    def test_presence_waits_for_review_and_reports_absent_evidence(self):
+        class Watcher:
+            state = {'state': 'joined', 'meeting_id': '772', 'reason': 'joined'}
+            def refresh(self):
+                return dict(self.state)
+        watcher = Watcher()
+        now = [10.0]
+        presence = LocalMeetingPresence(
+            review_seconds=3.0, clock=lambda: now[0],
+            watcher_factory=lambda: watcher)
+        self.assertEqual(presence.snapshot()['state'], 'unknown')
+        presence.poll_once()
+        self.assertEqual(presence.snapshot()['state'], 'unknown')
+        now[0] += 3.0
+        presence.poll_once()
+        self.assertEqual(presence.snapshot()['state'], 'joined')
+        watcher.state = {'state': 'unknown', 'meeting_id': None,
+                         'reason': 'layer_mismatch'}
+        presence.poll_once()
+        self.assertEqual(presence.snapshot()['state'], 'unknown')
+        presence.start()
         presence.stop()
-        self.assertTrue(detector.stopped)
 
     def test_activation_survives_normalization(self):
         payload = ScriptedClient().sessions_payload
@@ -119,22 +125,23 @@ class AutomaticControllerTests(unittest.TestCase):
         self.controller.do_poll_sessions()
         self.assertIsNone(self.controller.job)
 
-    def test_capture_releases_presence_detector_and_restarts_afterwards(self):
-        class Detector:
+    def test_capture_keeps_presence_running_until_explicit_stop(self):
+        class Presence:
             started = stopped = 0
             def start(self): self.started += 1
             def stop(self): self.stopped += 1
-            def get_state(self): return {'in_meeting': True, 'source': 'AX'}
-        detector = Detector()
-        presence = LocalMeetingPresence(detector_factory=lambda: detector)
+            def snapshot(self):
+                return {'state': 'joined', 'meeting_id': None, 'reason': 'test'}
+        presence = Presence()
         controller = Controller(self.store, client_factory=lambda: self.client,
             job_factory=lambda args, out_root: FakeJob(args), local_presence=presence)
         controller.auto_reconnect = AutoReconnect(clock=lambda: self.now)
         controller.token = 'device'
         controller.state = 'listing'
+        controller._start_local_presence()
         controller.do_poll_sessions()
         self.assertIsNotNone(controller.job)
-        self.assertEqual((detector.started, detector.stopped), (1, 1))
+        self.assertEqual((presence.started, presence.stopped), (1, 0))
         first = controller.job
         first.finish(exit_code=3)
         controller.poll_capture_stats()
@@ -142,4 +149,6 @@ class AutomaticControllerTests(unittest.TestCase):
         controller.do_poll_sessions()
         self.assertIsNotNone(controller.job)
         self.assertIsNot(controller.job, first)
-        self.assertEqual((detector.started, detector.stopped), (2, 2))
+        self.assertEqual((presence.started, presence.stopped), (1, 0))
+        controller.stop_presence()
+        self.assertEqual(presence.stopped, 1)

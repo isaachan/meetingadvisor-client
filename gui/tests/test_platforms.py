@@ -57,6 +57,23 @@ class PlatformPolicyTests(unittest.TestCase):
             self.assertEqual(platforms.update_root(),
                              Path.home() / '.local/state/gui/updates')
 
+    def test_presence_log_root_is_platform_specific(self):
+        with patch('gui.platforms.sys.platform', 'darwin'):
+            self.assertEqual(
+                platforms.presence_log_root(),
+                Path.home() / 'Library/Application Support/LarkShell/sdk_storage/log/native-pc-sdk')
+        with patch('gui.platforms.sys.platform', 'linux'):
+            self.assertIsNone(platforms.presence_log_root())
+        with patch('gui.platforms.sys.platform', 'win32'), \
+                patch.dict(os.environ, {'LOCALAPPDATA': '/tmp/la',
+                                        'APPDATA': '/tmp/ra'}), \
+                patch.object(Path, 'is_dir', autospec=True,
+                             side_effect=lambda self: str(self) ==
+                             '/tmp/ra/LarkShell/sdk_storage/log/native-pc-sdk'):
+            self.assertEqual(
+                platforms.presence_log_root(),
+                Path('/tmp/ra/LarkShell/sdk_storage/log/native-pc-sdk'))
+
     def test_macos_configures_accessory_activation_policy(self):
         from gui.platforms import macos
 

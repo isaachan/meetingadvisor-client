@@ -38,6 +38,10 @@ def notification_root() -> Path:
     return Path.home() / '.local' / 'state' / 'gui'
 
 
+def presence_log_root():
+    return None
+
+
 def configure_notification_window(widget, *, reapply: bool = False) -> bool:
     return False
 

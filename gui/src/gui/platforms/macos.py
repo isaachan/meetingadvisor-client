@@ -216,6 +216,11 @@ def notification_root() -> Path:
     return Path.home() / 'Library' / 'Application Support' / 'gui'
 
 
+def presence_log_root() -> Path:
+    return (Path.home() / 'Library' / 'Application Support' / 'LarkShell' /
+            'sdk_storage' / 'log' / 'native-pc-sdk')
+
+
 def update_root() -> Path:
     return Path.home() / 'Library' / 'Application Support' / 'gui' / 'updates'
 

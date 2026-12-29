@@ -136,6 +136,29 @@ def notification_root() -> Path:
     return root / 'gui'
 
 
+def presence_log_root():
+    local = os.environ.get('LOCALAPPDATA')
+    roaming = os.environ.get('APPDATA')
+    bases = []
+    if local:
+        bases.append(Path(local))
+    if roaming:
+        bases.append(Path(roaming))
+    home = Path.home()
+    bases.extend([home / 'AppData' / 'Local', home / 'AppData' / 'Roaming'])
+    candidates = []
+    for base in bases:
+        for product in ('LarkShell', 'Feishu', '飞书'):
+            candidate = (base / product / 'sdk_storage' / 'log' /
+                         'native-pc-sdk')
+            if candidate not in candidates:
+                candidates.append(candidate)
+    for candidate in candidates:
+        if candidate.is_dir():
+            return candidate
+    return candidates[0] if candidates else None
+
+
 def configure_notification_window(widget, *, reapply: bool = False) -> bool:
     return False
 

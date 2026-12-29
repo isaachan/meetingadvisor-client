@@ -26,36 +26,4 @@ class AutoReconnect:
         self.failures = 0
 
 
-def default_detector():
-    if sys.platform == 'darwin':
-        from recorder.audio.macos_mute import MacFeishuMuteDetector
-        return MacFeishuMuteDetector()
-    if sys.platform == 'win32':
-        from recorder.audio.windows_mute import FeishuMuteDetector
-        return FeishuMuteDetector()
-    return None
-
-
-class LocalMeetingPresence:
-    def __init__(self, *, detector_factory=default_detector):
-        self.detector_factory = detector_factory
-        self.detector = None
-
-    def __call__(self):
-        try:
-            if self.detector is None:
-                self.detector = self.detector_factory()
-                if self.detector is None:
-                    return False
-                self.detector.start()
-            state = self.detector.get_state()
-            return state.get('in_meeting') is True and state.get('source') not in (
-                'none', 'stopped', 'stale', 'error')
-        except Exception:
-            LOG.exception('local Feishu presence unavailable')
-            return False
-
-    def stop(self):
-        if self.detector is not None:
-            self.detector.stop()
-            self.detector = None
+from .local_meeting import LocalMeetingPresence  # noqa: E402,F401

@@ -11,7 +11,6 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 
 from gui import __version__, config, platforms
 from gui.app import Controller, MainWindow
-from gui.auto_online import LocalMeetingPresence
 from gui.capture import CaptureJob
 from gui.ui.tray import brand_icon
 from gui.update import Updater
@@ -109,8 +108,6 @@ class MontereyController(Controller):
         kwargs.setdefault('diagnostics_root', data_root() / 'diagnostics')
         kwargs.setdefault('log_dir', data_root() / 'logs')
         kwargs.setdefault('notifications_root', data_root())
-        kwargs.setdefault('local_presence', LocalMeetingPresence(detector_factory=lambda:
-            MacFeishuMuteDetector(binary=helper_path('monterey_mute'))))
         super().__init__(store, **kwargs)
 
     def do_start_capture(self, session_item):

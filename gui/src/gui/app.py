@@ -9,7 +9,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QDesktopServices
@@ -26,7 +26,8 @@ from .api import ApiError, GuiApiClient, NetworkError
 from .login import LoginFlow
 from .permissions import all_granted, default_permissions, screen_permission_error
 from .sessions import normalize_sessions
-from .auto_online import AutoReconnect, LocalMeetingPresence
+from .auto_online import AutoReconnect
+from .local_meeting import LocalMeetingPresence
 from .ui.pages import (BindingConflictDialog, DashboardPage, LoginPage,
                        SettingsDialog)
 from .ui.permissions import PermissionsDialog
@@ -74,6 +75,7 @@ class Controller(QObject):
     diagnostics_changed = Signal(bool, bool)  # enabled, has exportable session
     notification_popup = Signal(dict)
     notification_pause_changed = Signal(bool)
+    local_presence_changed = Signal(dict)
 
     def __init__(self, store, *, client_factory=None, job_factory=None,
                  capture_out_root=None, permissions=None, local_presence=None,
@@ -85,7 +87,12 @@ class Controller(QObject):
         self.job_factory = job_factory
         self.capture_out_root = capture_out_root
         self.permissions = permissions
-        self.local_presence = local_presence if local_presence is not None else LocalMeetingPresence()
+        self._legacy_presence = callable(local_presence)
+        self.local_presence: Any = (local_presence if local_presence is not None
+                                    else LocalMeetingPresence())
+        self.local_state = {'state': 'unknown', 'meeting_id': None,
+                            'reason': 'not_started'}
+        self._presence_started = False
         if diagnostics is None:
             if log_dir is None:
                 from .logging_setup import log_directory
@@ -129,6 +136,7 @@ class Controller(QObject):
         return config_mod.server_url(self.store)
 
     def do_boot(self):
+        self._start_local_presence()
         if config_mod.diagnostics_enabled(self.store):
             self.diagnostics.recover_interrupted()
             self.diagnostics.resume_if_enabled()
@@ -253,6 +261,7 @@ class Controller(QObject):
 
     def _login_completed(self, event):
         LOG.info('login completed')
+        self._start_local_presence()
         config_mod.save_device_token(self.store, event['device_token'])
         self.token = event['device_token']
         self.flow = None
@@ -327,7 +336,8 @@ class Controller(QObject):
               self.state in ('listing', 'capturing')):
             selected = sessions[0]
             if selected.get('activation') == 'auto':
-                if self.auto_reconnect.ready(selected['session_id']) and self.local_presence():
+                if (self.auto_reconnect.ready(selected['session_id'])
+                        and self._local_presence_joined()):
                     self.auto_reconnect.attempted()
                     self.do_start_capture(selected)
             elif self._auto_attempted_session_id != selected['session_id']:
@@ -550,7 +560,6 @@ class Controller(QObject):
         if self.quitting:
             return None
         self.job = job
-        self.stop_presence()
         self.diagnostics.capture_started(args['session'], mic=True)
         try:
             job.start()
@@ -575,9 +584,52 @@ class Controller(QObject):
             self.auto_online_started.emit(session_item)
         return job
 
+    def _start_local_presence(self):
+        if self._legacy_presence or self._presence_started:
+            return
+        starter = getattr(self.local_presence, 'start', None)
+        if callable(starter):
+            setter = getattr(self.local_presence, 'set_on_change', None)
+            if callable(setter):
+                setter(self._on_local_presence_change)
+            starter()
+            self._presence_started = True
+        self._refresh_local_state()
+
+    def _refresh_local_state(self):
+        if self._legacy_presence:
+            allowed = bool(self.local_presence())
+            self.local_state = {
+                'state': 'joined' if allowed else 'unknown',
+                'meeting_id': None,
+                'reason': 'legacy' if allowed else 'legacy_absent',
+            }
+            return dict(self.local_state)
+        snapshot = getattr(self.local_presence, 'snapshot', None)
+        if callable(snapshot):
+            value = snapshot()
+            if isinstance(value, dict):
+                self.local_state = dict(value)
+        return dict(self.local_state)
+
+    def _on_local_presence_change(self, snapshot):
+        self.local_state = dict(snapshot)
+        if snapshot.get('state') != 'joined' and self.job is not None and not self.job.finished:
+            self.do_stop_capture()
+        self.local_presence_changed.emit(dict(snapshot))
+
+    def _local_presence_joined(self):
+        if self._legacy_presence:
+            return bool(self.local_presence())
+        state = self._refresh_local_state()
+        return state.get('state') == 'joined'
+
     def stop_presence(self):
-        if isinstance(self.local_presence, LocalMeetingPresence):
-            self.local_presence.stop()
+        if not self._legacy_presence:
+            stopper = getattr(self.local_presence, 'stop', None)
+            if callable(stopper):
+                stopper()
+            self._presence_started = False
 
     def do_stop_capture(self):
         job = self.job

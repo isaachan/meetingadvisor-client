@@ -163,7 +163,9 @@ class SCKDiagnosticsTests(unittest.TestCase):
         source = SwiftLoopbackSource(binary=self.helper, silent_restart_s=60)
         self.addCleanup(source.stop)
         source.start([].append)
-        self.assertTrue(self._wait(lambda: source.stats()['pcm']['frames'] >= 1600))
+        self.assertTrue(self._wait(
+            lambda: source.stats()['pcm']['frames'] >= 1600
+            and any(row['event'] == 'helper_audio_stats' for row in list(rows))))
         stats = source.stats()
         self.assertEqual(stats['target_apps'],
                          [['com.electron.lark.iron', 'Feishu Meetings', 11]])

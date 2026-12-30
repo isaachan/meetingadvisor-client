@@ -199,15 +199,21 @@ class PermissionsFlowTests(unittest.TestCase):
                 self.dialog.open_settings(key)
                 self.assertTrue(open_url.call_args.args[0].toString().endswith(f'Privacy_{pane}'))
 
-    def test_closing_dialog_keeps_recording_blocked_and_tray_can_reopen_it(self):
+    def test_closing_dialog_keeps_recording_blocked_and_settings_can_reopen_it(self):
         self.snapshot['screen'] = 'denied'
         self.controller.do_boot()
         self.dialog.close()
         self.assertFalse(self.dialog.timer.isActive())
         self.assertIsNone(self.controller.do_start_capture(SESSION))
         self.dialog.close()
-        self.window._open_permissions()
+        self.assertTrue(self.window.settings_page.permissions_button.isVisibleTo(
+            self.window.settings_page))
+        self.window.settings_page.permissions_button.click()
         self.assertTrue(self.dialog.isVisible())
+        menu_texts = [action.text()
+                      for action in self.window.tray.menu.actions()
+                      if not action.isSeparator()]
+        self.assertNotIn('系统权限…', menu_texts)
 
     def test_quitting_and_upgrade_required_still_block_recording_after_grant(self):
         self.controller.do_boot()

@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QAction, QDesktopServices
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QApplication, QFileDialog, QMainWindow,
                                QMessageBox, QStackedWidget, QWidget)
 
@@ -970,6 +970,7 @@ class MainWindow(QMainWindow):
             self._toggle_diagnostics)
         self.settings_page.heard_clicked.connect(self._on_heard_remote_audio)
         self.settings_page.export_clicked.connect(self._export_diagnostics)
+        self.settings_page.permissions_clicked.connect(self._open_permissions)
         self.login_page.regenerate.connect(
             lambda: controller.run_async(controller.do_start_login))
         self.dashboard_page.connect_clicked.connect(self._start_capture)
@@ -978,9 +979,7 @@ class MainWindow(QMainWindow):
             self.permissions_dialog = PermissionsDialog(controller.permissions, self)
             self.permissions_dialog.prepared.connect(self._permissions_ready)
             controller.permissions_required.connect(self._on_permissions_required)
-            action = QAction('系统权限…', self.tray.menu)
-            self.tray.menu.insertAction(self.tray.quit_action, action)
-            action.triggered.connect(self._open_permissions)
+            self.settings_page.permissions_button.setVisible(True)
         self._on_diagnostics_changed(
             controller.diagnostics.enabled, controller.diagnostics.has_exportable())
 

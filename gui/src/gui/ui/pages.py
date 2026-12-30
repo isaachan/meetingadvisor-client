@@ -28,6 +28,7 @@ class SettingsPage(QWidget):
     diagnostics_toggled = Signal(bool)
     heard_clicked = Signal()
     export_clicked = Signal()
+    permissions_clicked = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -44,6 +45,10 @@ class SettingsPage(QWidget):
         self.pause_notifications_checkbox = QCheckBox('暂停桌面弹出')
         self.pause_notifications_checkbox.setChecked(False)
         layout.addWidget(self.pause_notifications_checkbox)
+        self.permissions_button = QPushButton('系统权限…')
+        self.permissions_button.clicked.connect(self.permissions_clicked.emit)
+        self.permissions_button.setVisible(False)
+        layout.addWidget(self.permissions_button)
         layout.addWidget(QLabel('诊断'))
         self.diagnostics_checkbox = QCheckBox('开启诊断模式')
         self.diagnostics_checkbox.toggled.connect(

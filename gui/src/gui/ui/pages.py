@@ -290,14 +290,20 @@ class DashboardPage(QWidget):
         self.error = ''
         self._session_scoped_error = False
         self.mic_state = 'unknown'
-        self.setStyleSheet(BASE_STYLE + '''
-            QWidget { background: #ffffff; color: #20302c; }
-            QLabel { color: #63736d; font-size: 13px; }
+        # A custom QWidget otherwise lets the native window background show
+        # between its children on macOS.
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        self.setObjectName('dashboard')
+        self.setStyleSheet('''
+            QWidget#dashboard { background: #ffffff; }
+            QLabel { background: transparent; color: #63736d; font-size: 13px; }
             QLabel#status { color: #20302c; font-size: 23px; font-weight: 600; }
             QLabel#avatar { background: #edf3f0; border-radius: 12px; font-weight: 600; }
-            QWidget#footer { border-top: 1px solid #e1e9e5; }
-            QPushButton { border-color: #d8e3de; padding: 6px 14px; font-size: 13px; }
+            QWidget#footer { background: transparent; border-top: 1px solid #e1e9e5; }
+            QPushButton { background: transparent; color: #20302c; border: 1px solid #d8e3de;
+                          border-radius: 8px; padding: 6px 14px; font-size: 13px; }
             QPushButton#settings { border: none; color: #596d65; padding: 6px; }
+            QPushButton#settings:hover { background: #edf5f1; }
             QPushButton:hover { background: #edf5f1; }
             QPushButton[primary="true"] { background: #218264; color: white; border: none; }
             QPushButton[primary="true"]:hover { background: #176d52; }
@@ -306,6 +312,7 @@ class DashboardPage(QWidget):
         layout.setContentsMargins(26, 12, 26, 16)
         layout.setSpacing(0)
         header = QHBoxLayout()
+        header.setSpacing(8)
         self.avatar = QLabel()
         self.avatar.setObjectName('avatar')
         self.avatar.setFixedSize(24, 24)

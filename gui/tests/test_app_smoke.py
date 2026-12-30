@@ -689,6 +689,21 @@ class AppSmokeTests(unittest.TestCase):
         page.connect_button.click()
         self.assertEqual(seen[0]['session_id'], 's-1')
 
+    def test_halo_background_covers_native_stack_between_labels(self):
+        self.window.stack.setStyleSheet('QStackedWidget { background: #ececec; }')
+        self.login_with_stored_token()
+        self.window.show()
+        self.app.processEvents()
+        page = self.window.dashboard_page
+        image = self.window.stack.grab().toImage()
+        scale = image.devicePixelRatio()
+        for field in (page.status_label, page.meeting_label, page.footer):
+            y = round(field.geometry().center().y() * scale)
+            x = round((field.x() + 4) * scale)
+            self.assertEqual(image.pixelColor(3, y).name(), '#ffffff')
+            if field is not page.footer:
+                self.assertEqual(image.pixelColor(x, y), image.pixelColor(3, y))
+
     def test_halo_long_meeting_title_and_settings(self):
         self.login_with_stored_token()
         self.window.show()

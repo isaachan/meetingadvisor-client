@@ -1,7 +1,7 @@
 # 待办
 
 - [ ] **T118 · P0 记录本机 presence 判定、停采与上报时序**（GUI）：见[诊断与验收](docs/plans/2026-12-30-presence-mic.md#t118)。
-- [ ] **T119 · P0 避免普通 ByteView 日志分段写入触发误停采**（GUI）：见[解析边界与回归](docs/plans/2026-12-30-presence-mic.md#t119)。
+- [x] **T119 · 避免普通 ByteView 日志分段写入触发误停采**（2026-12-30）：见[解析边界与回归](docs/plans/2026-12-30-presence-mic.md#t119)。`_LineTail` 改用会议事件段前缀匹配区分尾行：仍可能长成 JoinRoomAck/LeaveRoom 或 FALCON 入会/离会/销毁/房间状态变化的尾行（含短前缀）保守判 `log_gap`，已能确定无关的普通统计尾行保留到换行后再解析且不计 gap，不延长旧 joined 资格；watcher 结果新增 `detail` 细分 `rtc_/falcon_suspect_tail`、`*_truncated`、`*_file_gone`、`rtc_incomplete`、`rtc_ignored_ack`；新增 13 项回归覆盖 RTC/FALCON 普通行、CRLF、分多轮写入、补齐后紧跟真实离会、同日轮转、跨日、疑似离会半行、截断/消失、坏时间戳及复核时序与控制器停采/恢复；移除 `_combine` 对从未累加的 `ignored_ack` 计数的死检查。GUI 378 项、Monterey 43 项、recorder 88 项单测，ruff/pyright 通过。Windows 真机长会/共享屏幕/密集日志验收待完成。
 - [ ] **T120 · P1 修复 Windows 飞书静音检测过期、控件丢失导致的 mic 反复关流**（recorder）：见[实现方向与真机验收](docs/plans/2026-12-30-presence-mic.md#t120)。
 - [ ] **T121 · 核对 11:13:26 暂停来源及 gap 差异，评估短暂 unknown 对会话与 STT 的影响**（由开发者转交服务端团队）：见[服务端交接](docs/plans/2026-12-30-presence-mic-server.md)。
 - [x] **T117 · 记录 12 月 30 日 Windows 会中反复暂停与 mic 中断的排查结果**：见[事件复盘与分工](docs/plans/2026-12-30-presence-mic.md)。仅文档交接，修复与现场验收待完成。

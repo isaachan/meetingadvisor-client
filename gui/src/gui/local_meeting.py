@@ -46,6 +46,30 @@ FALCON_UNRESOLVED_PREFIXES = (
 )
 PARTIAL_STAMP = re.compile(rb"^\d\d:\d\d:\d\d\.\d{3}")
 
+RTC_EVENT_PREFIX = (
+    ('lit', b'[RTCRoom][I]['),
+    ('dig', 1),
+    ('lit', b'](rtc_room.cc:'),
+    ('dig', 1),
+    ('lit', b'): '),
+    ('alt', (b'OnSignalingJoinRoomAck', b'LeaveRoom')),
+    ('lit', b': room_id:'),
+    ('dig', 1),
+    ('lit', b', user_id:'),
+    ('dig', 0),
+    ('lit', b', session_id:'),
+)
+FALCON_EVENT_PREFIX = (
+    ('lit', b' - '),
+    ('dig', 1),
+    ('lit', b' - '),
+    ('word', None),
+    ('lit', b' - [BYTEVIEW-BYTERTC]: '),
+    ('alt', FALCON_LEAVE_MARKERS + (FALCON_STATE_CHANGE,) + FALCON_UNRESOLVED_PREFIXES),
+)
+_DIGITS = frozenset(b'0123456789')
+_WORD = frozenset(b'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_')
+
 _sdk_date = re.compile(r"^(\d{4}-\d\d-\d\d)_\d{6}_rtclog\.log$")
 _falcon_date = re.compile(r"^byteview-PCSDK-FALCON_(\d{4}-\d\d-\d\d)\.log$")
 
@@ -58,19 +82,63 @@ class _RtcEvent:
 
 
 class _Truncated(Exception):
-    pass
+    def __init__(self, layer):
+        super().__init__(layer)
+        self.layer = layer
+
+
+def _could_be_prefix(text, segments):
+    """Whether ``text`` can still grow into a line matching ``segments``."""
+    pos = 0
+    for kind, spec in segments:
+        chunk = text[pos:]
+        if not chunk:
+            return True
+        if kind == 'lit':
+            size = min(len(chunk), len(spec))
+            if chunk[:size] != spec[:size]:
+                return False
+            pos += size
+        elif kind == 'dig':
+            size = 0
+            while size < len(chunk) and chunk[size] in _DIGITS:
+                size += 1
+            if size == len(chunk):
+                return True
+            if size < spec:
+                return False
+            pos += size
+        elif kind == 'word':
+            if chunk[0] not in _WORD:
+                return False
+            pos += 1
+        else:
+            if any(item.startswith(chunk) for item in spec):
+                return True
+            matched = [item for item in spec if chunk.startswith(item)]
+            if not matched:
+                return False
+            pos += len(matched[0])
+    return True
+
+
+def _result(state, reason, meeting_id=None, detail=None):
+    return {'state': state, 'meeting_id': meeting_id, 'reason': reason,
+            'detail': detail}
 
 
 @dataclass
 class _LineTail:
     path: Path
+    layer: str
+    prefixes: tuple
     offset: int = 0
     leftover: bytes = b''
 
     def read_complete_lines(self):
         size = self.path.stat().st_size
         if size < self.offset:
-            raise _Truncated()
+            raise _Truncated(self.layer)
         with self.path.open('rb') as stream:
             stream.seek(self.offset)
             data = stream.read()
@@ -83,8 +151,14 @@ class _LineTail:
         self.offset += len(complete)
         return complete.splitlines()
 
-    def incomplete_event(self):
-        return bool(PARTIAL_STAMP.match(self.leftover))
+    def tail_kind(self):
+        """``suspect`` tails can still grow into a meeting event, ``ordinary``
+        tails are stamped lines that cannot, ``None`` when no stamped tail."""
+        if not PARTIAL_STAMP.match(self.leftover):
+            return None
+        if _could_be_prefix(self.leftover[12:], self.prefixes):
+            return 'suspect'
+        return 'ordinary'
 
 
 class _RtcLayer:
@@ -193,6 +267,7 @@ class ByteViewLogWatcher:
         self._sdk_tails = {}
         self._falcon_tails = {}
         self._gap = False
+        self._detail = None
 
     def _discover(self, root):
         today = self.day_provider()
@@ -207,88 +282,92 @@ class ByteViewLogWatcher:
                             f'byteview-PCSDK-FALCON_{day}.log').is_file()]
         return sdk_files, falcon_files
 
+    def _layer_of(self, path):
+        return 'rtc' if path in self._sdk_tails else 'falcon'
+
     def refresh(self):
         root = self.log_root
         if root is None or not root.is_dir():
-            return {'state': 'unknown', 'meeting_id': None, 'reason': 'log_missing'}
+            return _result('unknown', 'log_missing')
         sdk_files, falcon_files = self._discover(root)
         if not sdk_files and not falcon_files:
-            return {'state': 'unknown', 'meeting_id': None, 'reason': 'no_logs'}
-        discovered = set(sdk_files) | set(falcon_files)
+            return _result('unknown', 'no_logs')
         tracked = set(self._sdk_tails) | set(self._falcon_tails)
-        transient_gap = any(not path.is_file() for path in tracked - discovered)
-        if transient_gap:
+        gone = [path for path in tracked - set(sdk_files) - set(falcon_files)
+                if not path.is_file()]
+        detail = None
+        if gone:
+            detail = f'{self._layer_of(gone[0])}_file_gone'
             self.reset()
         try:
             issues = self._read_new_lines(sdk_files, falcon_files)
-        except _Truncated:
+        except _Truncated as exc:
             self.reset()
-            transient_gap = True
+            detail = f'{exc.layer}_truncated'
             try:
                 issues = self._read_new_lines(sdk_files, falcon_files)
-            except _Truncated:
-                return {'state': 'unknown', 'meeting_id': None,
-                        'reason': 'log_gap'}
-        self._gap = transient_gap or issues
+            except _Truncated as again:
+                issues = [f'{again.layer}_truncated']
+        self._gap = detail is not None or bool(issues)
+        self._detail = detail or (issues[0] if issues else None)
         return self._combine()
 
     def _read_new_lines(self, sdk_files, falcon_files):
+        """Consume new complete lines; return this round's gap codes."""
+        issues = []
         sdk_events = []
-        issues = 0
         for path in sdk_files:
-            tail = self._sdk_tails.setdefault(path, _LineTail(path))
+            tail = self._sdk_tails.setdefault(
+                path, _LineTail(path, 'rtc', RTC_EVENT_PREFIX))
             day = _file_date(path)
             for line in tail.read_complete_lines():
                 event, issue = parse_rtc_line(line + b'\n', day) if day else (None, 'bad_name')
                 if issue and issue != 'unkeyed_leave':
-                    issues += 1
+                    issues.append(f'rtc_{issue}')
                 if event is not None:
                     sdk_events.append(event)
-            if tail.incomplete_event():
-                issues += 1
+            if tail.tail_kind() == 'suspect':
+                issues.append('rtc_suspect_tail')
         for event in sorted(sdk_events, key=lambda item: item.at):
             self._rtc.apply(event)
 
         for path in sorted(falcon_files, key=lambda item: _file_date(item) or date.min):
-            tail = self._falcon_tails.setdefault(path, _LineTail(path))
+            tail = self._falcon_tails.setdefault(
+                path, _LineTail(path, 'falcon', FALCON_EVENT_PREFIX))
             day = _file_date(path)
             for line in tail.read_complete_lines():
                 if day is not None:
                     at = _event_time(day, line[:12])
                     if at is not None:
                         self._falcon.consume(line, at)
-            if tail.incomplete_event():
-                issues += 1
-        return issues > 0
+            if tail.tail_kind() == 'suspect':
+                issues.append('falcon_suspect_tail')
+        return issues
 
     def _combine(self):
-        if self._gap or self._rtc.counts.get('ignored_ack'):
-            return {'state': 'unknown', 'meeting_id': None, 'reason': 'log_gap'}
+        if self._gap:
+            return _result('unknown', 'log_gap', detail=self._detail)
         active = list(self._rtc.active.values())
         if not active and self._falcon.state == 'left':
-            return {'state': 'left', 'meeting_id': None, 'reason': 'left'}
+            return _result('left', 'left')
         if len(active) != 1:
-            reason = 'conflicting_cycles' if len(active) > 1 else 'no_active_cycle'
-            return {'state': 'unknown', 'meeting_id': None, 'reason': reason}
+            return _result('unknown', 'conflicting_cycles' if len(active) > 1
+                           else 'no_active_cycle')
         join = active[0]
         if self._falcon.state != 'joined' or self._falcon.success_at is None:
-            return {'state': 'unknown', 'meeting_id': None,
-                    'reason': 'layer_mismatch'}
+            return _result('unknown', 'layer_mismatch')
         room_raw, uid_raw, _session = join.key
         pair = (room_raw.decode('ascii', 'replace'),
                 uid_raw.decode('ascii', 'replace'))
         if self._falcon.last_pair != (room_raw, uid_raw):
-            return {'state': 'unknown', 'meeting_id': None,
-                    'reason': 'layer_mismatch'}
+            return _result('unknown', 'layer_mismatch')
         delta = abs((join.at - self._falcon.success_at).total_seconds())
         if delta > 1.0:
-            return {'state': 'unknown', 'meeting_id': None,
-                    'reason': 'layer_timing'}
+            return _result('unknown', 'layer_timing')
         meeting_id = pair[0]
         if not re.fullmatch(r'[0-9]{1,64}', meeting_id):
-            return {'state': 'unknown', 'meeting_id': None,
-                    'reason': 'bad_meeting_id'}
-        return {'state': 'joined', 'meeting_id': meeting_id, 'reason': 'joined'}
+            return _result('unknown', 'bad_meeting_id')
+        return _result('joined', 'joined', meeting_id)
 
 
 class LocalMeetingPresence:
@@ -309,8 +388,7 @@ class LocalMeetingPresence:
         self._stop = threading.Event()
         self._lock = threading.Lock()
         self._poll_lock = threading.Lock()
-        self._state = {'state': 'unknown', 'meeting_id': None,
-                       'reason': 'not_started'}
+        self._state = _result('unknown', 'not_started')
         self._pending_join = None
 
     def snapshot(self):
@@ -379,11 +457,10 @@ class LocalMeetingPresence:
             return self.snapshot()
 
     def _publish(self, raw):
-        state = {
-            'state': raw.get('state', 'unknown'),
-            'meeting_id': raw.get('meeting_id') if raw.get('state') == 'joined' else None,
-            'reason': raw.get('reason') or raw.get('state', 'unknown'),
-        }
+        state = _result(raw.get('state', 'unknown'),
+                        raw.get('reason') or raw.get('state', 'unknown'),
+                        raw.get('meeting_id') if raw.get('state') == 'joined' else None,
+                        raw.get('detail'))
         with self._lock:
             changed = state != self._state
             if changed:

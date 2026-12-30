@@ -5,7 +5,8 @@ import unittest
 from datetime import date, datetime
 from pathlib import Path
 
-from gui.local_meeting import ByteViewLogWatcher, LocalMeetingPresence
+from gui.local_meeting import (FALCON_EVENT_PREFIX, RTC_EVENT_PREFIX, ByteViewLogWatcher,
+                               LocalMeetingPresence, _LineTail)
 
 DAY = date(2026, 12, 28)
 ROOM = '7723756209014131695'
@@ -13,6 +14,7 @@ ROOM2 = '7723756209014131696'
 UID = '12345'
 SID1 = 'a' * 32
 SID2 = 'b' * 32
+JOINED = {'state': 'joined', 'meeting_id': ROOM, 'reason': 'joined', 'detail': None}
 
 
 def sdk_join(stamp, room=ROOM, uid=UID, sid=SID1):
@@ -31,6 +33,11 @@ def sdk_unkeyed_leave(stamp, room=ROOM):
             f'room_id:{room}, user_id:, session_id:').encode()
 
 
+def sdk_stat(stamp, n=0):
+    return (f'{stamp}[RTCRoom][I][123](rtc_room.cc:777): SendVideoStat: bytes={n}, '
+            f'packets={n}, rtt=20, loss=0, jitter=1, bw=1000').encode()
+
+
 def falcon_join(stamp, room=ROOM, uid=UID):
     return (f'{stamp} - 123 - I - [BYTEVIEW-BYTERTC]: '
             f'JoinRoom roomID:{room} uid:{uid}').encode()
@@ -45,6 +52,25 @@ def falcon_success(stamp, room=ROOM, uid=UID):
 def falcon_leave(stamp):
     return (f'{stamp} - 123 - I - [BYTEVIEW-BYTERTC]: '
             f'join-work-flow:leaveRoom').encode()
+
+
+def falcon_detail(stamp, detail):
+    return (f'{stamp} - 123 - I - [BYTEVIEW-BYTERTC]: {detail}').encode()
+
+
+def falcon_stat(stamp, n=0):
+    return (f'{stamp} - 123 - I - [BYTEVIEW-BYTERTC]: rtc-stats: fps={n}, '
+            f'kbps=100, rtt=20, loss=0, jitter=1').encode()
+
+
+def append(path, data):
+    with Path(path).open('ab') as stream:
+        stream.write(data)
+
+
+def tail_kind(layer, leftover):
+    prefixes = RTC_EVENT_PREFIX if layer == 'rtc' else FALCON_EVENT_PREFIX
+    return _LineTail(Path('unused'), layer, prefixes, leftover=leftover).tail_kind()
 
 
 class LogFixture:
@@ -75,15 +101,26 @@ class LogFixture:
                            falcon_success(stamp_falcon, room=room)], append=True)
 
 
-class WatcherTests(unittest.TestCase):
+class LogFixtureTestCase(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.fx = LogFixture(self.temp.name)
+        self.sdk = self.fx.sdk_dir / f'{DAY}_103000_rtclog.log'
 
     def watcher(self):
         return ByteViewLogWatcher(self.fx.root, day_provider=lambda: DAY)
 
+    def joined_watcher(self):
+        self.fx.sdk('103000', [sdk_join('10:30:40.000')])
+        self.fx.falcon_lines([falcon_join('10:30:40.100'),
+                              falcon_success('10:30:40.200')])
+        watcher = self.watcher()
+        self.assertEqual(watcher.refresh(), JOINED)
+        return watcher
+
+
+class WatcherTests(LogFixtureTestCase):
     def test_missing_directory_and_empty_logs_are_unknown(self):
         watcher = ByteViewLogWatcher(Path(self.temp.name) / 'missing',
                                      day_provider=lambda: DAY)
@@ -97,8 +134,7 @@ class WatcherTests(unittest.TestCase):
         self.fx.falcon_lines([falcon_join('10:30:40.100'),
                               falcon_success('10:30:40.200')])
         state = self.watcher().refresh()
-        self.assertEqual(state, {'state': 'joined', 'meeting_id': ROOM,
-                                 'reason': 'joined'})
+        self.assertEqual(state, JOINED)
 
     def test_only_latest_sdk_file_is_not_enough(self):
         self.fx.sdk('103000', [sdk_join('10:30:40.000')])
@@ -190,9 +226,7 @@ class WatcherTests(unittest.TestCase):
         watcher = self.watcher()
         self.assertEqual(watcher.refresh()['state'], 'joined')
         self.fx.sdk('103000', [sdk_unkeyed_leave('15:41:47.770')], append=True)
-        state = watcher.refresh()
-        self.assertEqual(state, {'state': 'joined', 'meeting_id': ROOM,
-                                 'reason': 'joined'})
+        self.assertEqual(watcher.refresh(), JOINED)
 
     def test_truncation_and_removed_files_reset_to_unknown(self):
         sdk = self.fx.sdk('103000', [sdk_join('10:30:40.000')])
@@ -232,6 +266,204 @@ class WatcherTests(unittest.TestCase):
         next_falcon.write_bytes(falcon_leave('00:05:00.200') + b'\n')
         self.assertEqual(watcher.refresh()['state'], 'left')
         self.assertIsNotNone(prev)
+
+
+class PartialTailTests(LogFixtureTestCase):
+    def gap(self, detail):
+        return {'state': 'unknown', 'meeting_id': None, 'reason': 'log_gap',
+                'detail': detail}
+
+    def test_every_prefix_of_a_meeting_line_stays_suspect(self):
+        rtc_lines = [sdk_join('10:30:40.000'), sdk_leave('10:41:00.000'),
+                     sdk_unkeyed_leave('10:41:00.000')]
+        falcon_lines = [
+            falcon_join('10:30:40.100'), falcon_success('10:30:40.200'),
+            falcon_leave('10:41:00.300'),
+            falcon_detail('10:41:00.300', 'entry auto RTCStreamManager::LeaveRoom(1)'),
+            falcon_detail('10:41:00.300', 'CursorShareWrapper::onLeaveChannel'),
+            falcon_detail('10:41:00.300', 'EventHandler::onRoomStateChange 1'),
+            falcon_detail('10:41:00.300', 'entry void falcon::MeetingLogic::DestroyRtc()'),
+        ]
+        for layer, lines in (('rtc', rtc_lines), ('falcon', falcon_lines)):
+            for line in lines:
+                self.assertIsNone(tail_kind(layer, line[:11]))
+                for size in range(12, len(line) + 1):
+                    self.assertEqual(tail_kind(layer, line[:size]), 'suspect',
+                                     (layer, size, line[:size]))
+
+    def test_short_meeting_prefixes_stay_suspect(self):
+        rtc_prefixes = [
+            b'', b'[', b'[RTCRoom][I][', b'[RTCRoom][I][12',
+            b'[RTCRoom][I][123](rtc_room.cc:45): ',
+            b'[RTCRoom][I][123](rtc_room.cc:45): Lea',
+            b'[RTCRoom][I][123](rtc_room.cc:45): OnSignalingJoinRoomAck: '
+            b'room_id:1, user_id:2, session_id:',
+        ]
+        for prefix in rtc_prefixes:
+            self.assertEqual(tail_kind('rtc', b'10:31:00.000' + prefix), 'suspect', prefix)
+        falcon_prefixes = [
+            b'', b' - ', b' - 123', b' - 123 - ', b' - 123 - I',
+            b' - 123 - I - [BYTEVIEW-BYTERTC]: ',
+            b' - 123 - I - [BYTEVIEW-BYTERTC]: join',
+            b' - 123 - I - [BYTEVIEW-BYTERTC]: JoinRoom ro',
+            b' - 123 - I - [BYTEVIEW-BYTERTC]: join-work-flow: onRoomStateChanged: onJoinCh',
+            b' - 123 - I - [BYTEVIEW-BYTERTC]: entry ',
+            b' - 123 - I - [BYTEVIEW-BYTERTC]: entry auto RTCStreamManager::Leave',
+            b' - 123 - I - [BYTEVIEW-BYTERTC]: entry void falcon::MeetingLogic::Des',
+            b' - 123 - I - [BYTEVIEW-BYTERTC]: EventHandler::onRoomStateChan',
+            b' - 123 - I - [BYTEVIEW-BYTERTC]: CursorShareWrapper::onLeaveChan',
+        ]
+        for prefix in falcon_prefixes:
+            self.assertEqual(tail_kind('falcon', b'10:31:00.000' + prefix), 'suspect', prefix)
+
+    def test_unrelated_tails_are_ordinary(self):
+        rtc_tails = [
+            b'[RTCRoom][W][123](rtc_room.cc:45): LeaveRoom: room_id:1, user_id:2, session_id:abc',
+            b'[RTCRoom][E][123](rtc_room.cc:45): OnSignalingJoinRoomAck: room_id:1',
+            b'[RTCEngine][I][123](rtc_engine.cc:45): LeaveRoom: room_id:1',
+            b'[RTCRoom][I][abc](rtc_room.cc:45): LeaveRoom: room_id:1',
+            b'[RTCRoom][I][123](rtc_room.cc:45): OnSignalingPing',
+            b'[RTCRoom][I][123](rtc_room.cc:45): LeaveRoomTimer',
+            b'[RTCRoom][I][123](rtc_room.cc:45): OnSignalingJoinRoomAckX: room_id:1',
+        ]
+        for tail in rtc_tails:
+            self.assertEqual(tail_kind('rtc', b'10:31:00.000' + tail), 'ordinary', tail)
+        falcon_tails = [
+            b' - 123 - I - [BYTEVIEW-OTHER]: join-work-flow:leaveRoom',
+            b' - 123 - I - [BYTEVIEW-BYTERTC]: rtc-stats: join-work-flow:leaveRoom',
+            b' - 123 - I - [BYTEVIEW-BYTERTC]: join-work-flow: onRoomStateChangedX',
+            b' - 123 - I - [BYTEVIEW-BYTERTC]: JoinRoomX roomID:1',
+            b' - 123 - I - [BYTEVIEW-BYTERTC]: entry auto RTCStreamManager::LeaveRoomX',
+            b' - 123 - I - [BYTEVIEW-BYTERTC]: EventHandler::onRoomStateChanged',
+            b' - 123 - - - [BYTEVIEW-BYTERTC]: JoinRoom roomID:1',
+            b' -  - 1 - I - [BYTEVIEW-BYTERTC]: JoinRoom roomID:1',
+        ]
+        for tail in falcon_tails:
+            self.assertEqual(tail_kind('falcon', b'10:31:00.000' + tail), 'ordinary', tail)
+        self.assertEqual(tail_kind('rtc', b''), None)
+        self.assertEqual(tail_kind('falcon', b'10:31'), None)
+        self.assertEqual(tail_kind('rtc', b'12x:31:00.000[RTCRoom][I]['), None)
+
+    def test_ordinary_tail_is_held_without_gap_and_consumed_once(self):
+        watcher = self.joined_watcher()
+        line = sdk_stat('10:31:00.000', 7)
+        append(self.sdk, line[:-2])
+        self.assertEqual(watcher.refresh(), JOINED)
+        append(self.sdk, line[-2:] + b'\n')
+        self.assertEqual(watcher.refresh(), JOINED)
+        tail = watcher._sdk_tails[self.sdk]
+        self.assertEqual((tail.offset, tail.leftover), (self.sdk.stat().st_size, b''))
+
+        stat = falcon_stat('10:31:00.500', 9)
+        append(self.fx.falcon, stat[:-5])
+        self.assertEqual(watcher.refresh(), JOINED)
+        append(self.fx.falcon, stat[-5:] + b'\n')
+        self.assertEqual(watcher.refresh(), JOINED)
+
+        append(self.sdk, sdk_leave('10:41:00.000') + b'\n')
+        state = watcher.refresh()
+        self.assertEqual((state['state'], state['reason']), ('unknown', 'no_active_cycle'))
+        append(self.fx.falcon, falcon_leave('10:41:00.300') + b'\n')
+        self.assertEqual(watcher.refresh()['state'], 'left')
+
+    def test_ordinary_tail_written_over_several_rounds(self):
+        watcher = self.joined_watcher()
+        line = sdk_stat('10:31:00.000', 3) + b'\n'
+        previous = 0
+        for cut in (49, 60, len(line) - 1, len(line)):
+            append(self.sdk, line[previous:cut])
+            previous = cut
+            self.assertEqual(watcher.refresh(), JOINED, cut)
+        self.assertEqual(watcher._sdk_tails[self.sdk].offset, self.sdk.stat().st_size)
+        for size in (13, 14, 48):
+            self.assertEqual(tail_kind('rtc', line[:size]), 'suspect', size)
+
+    def test_crlf_lines_and_partial_crlf_tail(self):
+        append(self.sdk, sdk_join('10:30:40.000') + b'\r\n')
+        append(self.fx.falcon, falcon_join('10:30:40.100') + b'\r\n' +
+               falcon_success('10:30:40.200') + b'\r\n')
+        watcher = self.watcher()
+        self.assertEqual(watcher.refresh(), JOINED)
+        append(self.sdk, sdk_stat('10:31:00.000') + b'\r')
+        append(self.fx.falcon, falcon_stat('10:31:00.500') + b'\r')
+        self.assertEqual(watcher.refresh(), JOINED)
+        append(self.sdk, b'\n')
+        append(self.fx.falcon, b'\n')
+        self.assertEqual(watcher.refresh(), JOINED)
+        append(self.sdk, sdk_leave('10:41:00.000') + b'\r\n')
+        append(self.fx.falcon, falcon_leave('10:41:00.300') + b'\r\n')
+        self.assertEqual(watcher.refresh()['state'], 'left')
+
+    def test_suspected_leave_tail_stays_conservative_until_newline(self):
+        watcher = self.joined_watcher()
+        leave = sdk_leave('10:41:00.000')
+        append(self.sdk, leave[:-2])
+        self.assertEqual(watcher.refresh(), self.gap('rtc_suspect_tail'))
+        self.assertEqual(watcher.refresh(), self.gap('rtc_suspect_tail'))
+        append(self.sdk, leave[-2:] + b'\n')
+        state = watcher.refresh()
+        self.assertEqual((state['state'], state['reason'], state['detail']),
+                         ('unknown', 'no_active_cycle', None))
+        falcon = falcon_leave('10:41:00.300')
+        append(self.fx.falcon, falcon[:-4])
+        self.assertEqual(watcher.refresh(), self.gap('falcon_suspect_tail'))
+        append(self.fx.falcon, falcon[-4:] + b'\n')
+        self.assertEqual(watcher.refresh(), {'state': 'left', 'meeting_id': None,
+                                             'reason': 'left', 'detail': None})
+
+    def test_bad_stamp_and_ignored_ack_report_detail(self):
+        watcher = self.joined_watcher()
+        append(self.sdk, sdk_leave('99:99:00.000') + b'\n')
+        self.assertEqual(watcher.refresh(), self.gap('rtc_incomplete'))
+        self.assertEqual(watcher.refresh(), JOINED)
+        append(self.sdk, sdk_join('10:50:00.000', room=ROOM2, uid='', sid=SID2) + b'\n')
+        self.assertEqual(watcher.refresh(), self.gap('rtc_ignored_ack'))
+        self.assertEqual(watcher.refresh(), JOINED)
+
+    def test_truncation_and_vanished_file_report_layer(self):
+        watcher = self.joined_watcher()
+        self.sdk.write_bytes(b'')
+        self.assertEqual(watcher.refresh(), self.gap('rtc_truncated'))
+        state = watcher.refresh()
+        self.assertEqual((state['state'], state['reason']), ('unknown', 'no_active_cycle'))
+        self.sdk.write_bytes(sdk_join('10:30:40.000') + b'\n')
+        self.assertEqual(watcher.refresh(), JOINED)
+        self.fx.falcon.unlink()
+        self.assertEqual(watcher.refresh(), self.gap('falcon_file_gone'))
+        state = watcher.refresh()
+        self.assertEqual((state['state'], state['reason']), ('unknown', 'layer_mismatch'))
+
+    def test_same_day_rotation_with_ordinary_tail_keeps_joined(self):
+        watcher = self.joined_watcher()
+        stat = sdk_stat('10:40:00.000')
+        append(self.sdk, stat[:-3])
+        next_sdk = self.fx.sdk_dir / f'{DAY}_104000_rtclog.log'
+        next_sdk.write_bytes(sdk_stat('10:41:00.000') + b'\n')
+        self.assertEqual(watcher.refresh(), JOINED)
+        append(self.sdk, stat[-3:] + b'\n')
+        append(next_sdk, sdk_leave('10:50:00.000') + b'\n')
+        append(self.fx.falcon, falcon_leave('10:50:00.300') + b'\n')
+        self.assertEqual(watcher.refresh()['state'], 'left')
+
+    def test_cross_day_rotation_with_ordinary_tails(self):
+        prev = date(2026, 12, 27)
+        prev_sdk = self.fx.sdk_dir / f'{prev}_235000_rtclog.log'
+        prev_falcon = self.fx.root / f'byteview-PCSDK-FALCON_{prev}.log'
+        prev_sdk.write_bytes(sdk_join('23:55:00.000') + b'\n' + sdk_stat('23:59:00.000')[:-4])
+        prev_falcon.write_bytes(falcon_join('23:55:00.100') + b'\n' +
+                                falcon_success('23:55:00.200') + b'\n' +
+                                falcon_stat('23:59:00.500')[:-2])
+        watcher = self.watcher()
+        self.assertEqual(watcher.refresh(), JOINED)
+        self.assertEqual(watcher.refresh(), JOINED)
+        append(prev_sdk, sdk_stat('23:59:00.000')[-4:] + b'\n')
+        append(prev_falcon, falcon_stat('23:59:00.500')[-2:] + b'\n')
+        self.fx.sdk('000500', [sdk_stat('00:01:00.000')])
+        self.fx.falcon_lines([falcon_stat('00:01:00.000')])
+        self.assertEqual(watcher.refresh(), JOINED)
+        self.fx.sdk('000500', [sdk_leave('00:05:00.000')], append=True)
+        self.fx.falcon_lines([falcon_leave('00:05:00.200')], append=True)
+        self.assertEqual(watcher.refresh()['state'], 'left')
 
 
 class PresenceReviewTests(unittest.TestCase):
@@ -284,6 +516,34 @@ class PresenceReviewTests(unittest.TestCase):
         presence = self.presence()
         presence.poll_once()
         self.assertEqual(presence.snapshot()['state'], 'unknown')
+
+    def test_ordinary_tail_neither_degrades_joined_nor_restarts_review(self):
+        self.joined_logs()
+        sdk_path = self.fx.sdk_dir / f'{DAY}_103000_rtclog.log'
+        presence = self.presence()
+        presence.poll_once()
+        self.now += 1.0
+        append(self.fx.falcon, falcon_stat('10:31:00.000')[:-3])
+        presence.poll_once()
+        self.now += 2.1
+        self.assertEqual(presence.poll_once(), JOINED)
+        append(self.fx.falcon, falcon_stat('10:31:00.000')[-3:] + b'\n')
+        append(sdk_path, sdk_stat('10:31:01.000')[:-1])
+        self.assertEqual(presence.poll_once(), JOINED)
+        self.assertEqual([item['state'] for item in self.changes], ['joined'])
+        append(sdk_path, sdk_stat('10:31:01.000')[-1:] + b'\n')
+
+        leave = sdk_leave('10:41:00.000')
+        append(sdk_path, leave[:-2])
+        state = presence.poll_once()
+        self.assertEqual((state['state'], state['reason'], state['detail']),
+                         ('unknown', 'log_gap', 'rtc_suspect_tail'))
+        append(sdk_path, leave[-2:] + b'\n')
+        presence.poll_once()
+        append(self.fx.falcon, falcon_leave('10:41:00.300') + b'\n')
+        self.assertEqual(presence.poll_once()['state'], 'left')
+        self.assertEqual([item['state'] for item in self.changes],
+                         ['joined', 'unknown', 'unknown', 'left'])
 
     def test_watcher_factory_injection(self):
         class Watcher:

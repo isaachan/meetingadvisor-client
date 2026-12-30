@@ -56,9 +56,9 @@ class MeetingGateTests(unittest.TestCase):
         self.controller.do_boot()
         self.controller.state = 'listing'
 
-    def set_local(self, state, meeting_id=None, reason='test'):
+    def set_local(self, state, meeting_id=None, reason='test', detail=None):
         self.local.value = {'state': state, 'meeting_id': meeting_id,
-                            'reason': reason}
+                            'reason': reason, 'detail': detail}
         self.controller._on_local_presence_change(dict(self.local.value))
 
     def confirm(self):
@@ -126,6 +126,26 @@ class MeetingGateTests(unittest.TestCase):
         self.assertIsNone(self.controller.job)
         self.assertTrue(any('缺少会议标识' in item for item in self.notices))
         self.assertIsNone(self.controller.do_start_capture(self.session()))
+
+    def test_suspected_tail_gap_stops_capture_reports_unknown_then_recovers(self):
+        self.set_local('joined', ROOM)
+        self.confirm()
+        self.controller.do_poll_sessions()
+        job = self.controller.job
+        self.assertIsNotNone(job)
+        self.set_local('unknown', None, 'log_gap', 'rtc_suspect_tail')
+        self.assertTrue(job.stop_requested)
+        self.assertEqual(self.reporter.desired, ('unknown', None))
+        self.assertEqual(self.controller.local_state['detail'], 'rtc_suspect_tail')
+        self.assertEqual(self.controller.do_presence_tick()['confirmed'], ('unknown', None))
+        job.finish()
+        self.controller.poll_capture_stats()
+        self.now[0] += 5
+        self.set_local('joined', ROOM)
+        self.confirm()
+        self.controller.do_poll_sessions()
+        self.assertIsNotNone(self.controller.job)
+        self.assertFalse(self.controller.job.stop_requested)
 
     def test_manual_start_capture_also_requires_local_gate(self):
         self.set_local('joined', OTHER)

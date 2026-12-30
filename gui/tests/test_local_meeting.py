@@ -1,6 +1,7 @@
 """ByteView log parsing, startup replay and local presence review."""
 import os
 import tempfile
+import time
 import unittest
 from datetime import date, datetime
 from pathlib import Path
@@ -563,6 +564,173 @@ class PresenceReviewTests(unittest.TestCase):
             time.sleep(0.02)
         self.assertEqual(presence.snapshot()['state'], 'joined')
         self.assertGreaterEqual(watcher.calls, 1)
+
+
+def parse_events(records, event_index):
+    parsed = []
+    for record in records:
+        words = record.getMessage().split()
+        fields = dict(item.split('=', 1) for item in words if '=' in item)
+        parsed.append((words[event_index], fields))
+    return parsed
+
+
+class PresenceDiagnosticsTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.fx = LogFixture(self.temp.name)
+        self.sdk = self.fx.sdk_dir / f'{DAY}_103000_rtclog.log'
+        self.now = 100.0
+        self.changes = []
+        self.presence = LocalMeetingPresence(
+            log_root=self.fx.root, day_provider=lambda: DAY,
+            clock=lambda: self.now, review_seconds=3.0,
+            on_change=self.changes.append)
+
+    def joined(self):
+        self.fx.sdk('103000', [sdk_join('10:30:40.000')])
+        self.fx.falcon_lines([falcon_join('10:30:40.100'),
+                              falcon_success('10:30:40.200')])
+        self.presence.poll_once()
+        self.now += 3.0
+        self.assertEqual(self.presence.poll_once(), JOINED)
+
+    def assert_sanitised(self, records):
+        text = '\n'.join(record.getMessage() for record in records)
+        for secret in (ROOM, UID, SID1, self.temp.name, self.fx.falcon.name,
+                       'RTCRoom', 'BYTEVIEW', 'rtclog'):
+            self.assertNotIn(secret, text)
+
+    def test_log_rebuilds_half_line_truncation_and_leave_in_order(self):
+        with self.assertLogs('gui.local_meeting', level='INFO') as captured:
+            self.joined()
+            leave = sdk_leave('10:41:00.000')
+            append(self.sdk, leave[:-2])
+            self.now += 0.5
+            self.presence.poll_once()
+            append(self.sdk, leave[-2:] + b'\n')
+            append(self.fx.falcon, falcon_leave('10:41:00.300') + b'\n')
+            self.now += 0.5
+            self.presence.poll_once()
+            self.sdk.write_bytes(sdk_join('10:50:00.000', sid=SID2) + b'\n')
+            self.now += 0.5
+            self.presence.poll_once()
+            self.now += 0.5
+            self.presence.poll_once()
+            self.fx.falcon_lines([falcon_join('10:50:00.100'),
+                                  falcon_success('10:50:00.200')], append=True)
+            self.presence.poll_once()
+            self.now += 3.0
+            self.presence.poll_once()
+        events = parse_events(captured.records, 2)
+        self.assertEqual([event for event, _ in events],
+                         ['review_started', 'changed', 'changed', 'changed', 'changed',
+                          'changed', 'review_started', 'changed'])
+        changed = [fields for event, fields in events if event == 'changed']
+        self.assertEqual([fields['state'] for fields in changed], [
+            'joined/joined', 'unknown/log_gap', 'left/left', 'unknown/log_gap',
+            'unknown/layer_mismatch', 'joined/joined'])
+        self.assertEqual([fields['detail'] for fields in changed], [
+            'None', 'rtc_suspect_tail', 'None', 'rtc_truncated', 'None', 'None'])
+        self.assertEqual([fields['since_ms'] for fields in changed],
+                         ['None', '500', '500', '500', '500', '3000'])
+        self.assertEqual((changed[1]['prev'], changed[1]['rtc_tail']),
+                         ('joined/joined', 'suspect'))
+        self.assertEqual((changed[3]['rtc_cycles'], changed[3]['falcon']), ('1', 'left'))
+        self.assertEqual((changed[4]['rtc_cycles'], changed[4]['falcon']), ('1', 'left'))
+        reviews = [fields for event, fields in events if event.startswith('review')]
+        self.assertEqual([fields['candidate'] for fields in reviews], ['joined', 'joined'])
+        self.assertEqual(reviews[1]['rtc_cycles'], '1')
+        seqs = [int(fields['seq']) for _, fields in events]
+        self.assertEqual(seqs, sorted(seqs))
+        self.assertEqual(len(set(seqs)), len(seqs))
+        self.assert_sanitised(captured.records)
+
+    def test_review_cancelled_marks_an_unpublished_candidate(self):
+        self.fx.sdk('103000', [sdk_join('10:30:40.000')])
+        self.fx.falcon_lines([falcon_join('10:30:40.100'),
+                              falcon_success('10:30:40.200')])
+        with self.assertLogs('gui.local_meeting', level='INFO') as captured:
+            self.presence.poll_once()
+            self.now += 1.0
+            stat = sdk_stat('10:31:00.000')
+            append(self.sdk, stat[:-1])
+            self.presence.poll_once()
+            append(self.sdk, stat[-1:] + b'\n')
+            leave = sdk_leave('10:41:00.000')
+            append(self.sdk, leave[:-2])
+            self.now += 1.0
+            self.presence.poll_once()
+        events = parse_events(captured.records, 2)
+        self.assertEqual([event for event, _ in events],
+                         ['review_started', 'review_cancelled', 'changed'])
+        self.assertEqual((events[1][1]['candidate'], events[1][1]['review_age_ms']),
+                         ('joined', '2000'))
+        self.assertEqual((events[2][1]['state'], events[2][1]['detail'],
+                          events[2][1]['falcon_tail']),
+                         ('unknown/log_gap', 'rtc_suspect_tail', 'None'))
+        self.assertEqual(self.changes, [{
+            'state': 'unknown', 'meeting_id': None, 'reason': 'log_gap',
+            'detail': 'rtc_suspect_tail'}])
+
+    def test_steady_joined_and_ordinary_tails_never_repeat_info_logs(self):
+        with self.assertLogs('gui.local_meeting', level='INFO') as captured:
+            self.joined()
+        self.assertEqual(len(captured.records), 2)
+        with self.assertNoLogs('gui.local_meeting', level='INFO'):
+            stat = falcon_stat('10:31:00.000')
+            append(self.fx.falcon, stat[:-3])
+            for _ in range(10):
+                self.now += 0.5
+                self.presence.poll_once()
+            append(self.fx.falcon, stat[-3:] + b'\n')
+            line = sdk_stat('10:31:01.000')
+            append(self.sdk, line[:-1])
+            for _ in range(10):
+                self.now += 0.5
+                self.presence.poll_once()
+        self.assertEqual(self.presence.snapshot(), JOINED)
+        self.assertEqual(len(self.changes), 1)
+        with self.assertLogs('gui.local_meeting', level='DEBUG') as debug:
+            append(self.sdk, line[-1:] + b'\n')
+            self.now += 0.5
+            self.presence.poll_once()
+            self.now += 0.5
+            self.presence.poll_once()
+        self.assertEqual([(event, fields['rtc_tail'], fields['falcon_tail'])
+                          for event, fields in parse_events(debug.records, 2)],
+                         [('tails', 'None', 'None')])
+
+    def test_poll_failure_logs_exception_type_once_without_path(self):
+        secret = str(self.fx.root / 'secret-user' / 'rtclog.log')
+
+        class Failing:
+            def refresh(self):
+                raise PermissionError(13, 'Permission denied', secret)
+
+        presence = LocalMeetingPresence(
+            review_seconds=0, clock=lambda: self.now, poll_interval=0.01,
+            watcher_factory=Failing)
+        with self.assertLogs('gui.local_meeting', level='INFO') as captured:
+            presence.start()
+            deadline = time.monotonic() + 2.0
+            while presence.snapshot()['reason'] != 'error' and time.monotonic() < deadline:
+                time.sleep(0.01)
+            time.sleep(0.1)
+            presence.stop()
+        messages = [record.getMessage() for record in captured.records]
+        failures = [item for item in messages if 'poll failed' in item]
+        self.assertEqual(len(failures), 1)
+        self.assertIn('error=PermissionError', failures[0])
+        self.assertIn('errno=13', failures[0])
+        self.assertNotIn('secret-user', '\n'.join(messages))
+        self.assertNotIn(self.temp.name, '\n'.join(messages))
+        changed = [fields for event, fields in parse_events(captured.records, 2)
+                   if event == 'changed']
+        self.assertEqual([(fields['state'], fields['detail']) for fields in changed],
+                         [('unknown/error', 'read_error')])
+        self.assertEqual(presence.snapshot()['detail'], 'read_error')
 
 
 if __name__ == '__main__':

@@ -5,6 +5,7 @@ import threading
 import time
 
 from .api import ApiError, NetworkError
+from .event_seq import next_event_seq
 
 LOG = logging.getLogger(__name__)
 
@@ -98,6 +99,16 @@ class PresenceReporter:
         with self._lock:
             return self._confirmed_key
 
+    def diagnostics(self, now=None):
+        """Sanitised reporter facts for logs; never includes meeting ids."""
+        current = self.clock() if now is None else now
+        with self._lock:
+            age = (None if self._last_success_at is None
+                   else round(current - self._last_success_at, 1))
+            return {'confirmed': self._confirmed_key[0] if self._confirmed_key else None,
+                    'confirm_age_s': age, 'failures': self._failures,
+                    'version': self._desired_version}
+
     def is_confirmed(self, state, meeting_id, *, now=None):
         key = normalize_state(state, meeting_id)
         current = self.clock() if now is None else now
@@ -133,51 +144,82 @@ class PresenceReporter:
         try:
             result = client.presence(token, state, meeting_id)
         except ApiError as exc:
+            outcome, retry = {'state': 'failed', 'code': exc.code}, None
             with self._lock:
                 if self._client is client and self._token == token:
                     self._in_flight = False
                     if exc.code == 'bad_token':
-                        return {'state': 'bad_token'}
-                    if exc.code == 'upgrade_required':
-                        return {'state': 'upgrade_required',
-                                'min_supported': exc.min_supported}
-                    self._record_failure()
-            LOG.warning('presence report rejected: %s', exc)
-            return {'state': 'failed', 'code': exc.code}
-        except NetworkError as exc:
+                        outcome = {'state': 'bad_token'}
+                    elif exc.code == 'upgrade_required':
+                        outcome = {'state': 'upgrade_required',
+                                   'min_supported': exc.min_supported}
+                    else:
+                        retry = self._record_failure()
+            self._log_outcome(outcome, retry, status=exc.status)
+            return outcome
+        except NetworkError:
+            outcome, retry = {'state': 'failed', 'code': 'network'}, None
             with self._lock:
                 if self._client is client and self._token == token:
                     self._in_flight = False
-                    self._record_failure()
-            LOG.debug('presence report network failure: %s', exc)
-            return {'state': 'failed', 'code': 'network'}
+                    retry = self._record_failure()
+            self._log_outcome(outcome, retry)
+            return outcome
         except Exception:  # noqa: BLE001 - reporter must never crash the client
+            outcome, retry = {'state': 'failed', 'code': 'error'}, None
             with self._lock:
                 if self._client is client and self._token == token:
                     self._in_flight = False
-                    self._record_failure()
-            LOG.exception('presence report failed')
-            return {'state': 'failed', 'code': 'error'}
+                    retry = self._record_failure()
+            LOG.exception('presence report seq=%d result=failed code=error',
+                          next_event_seq())
+            return outcome
         now = self.clock()
         with self._lock:
             if self._client is not client or self._token != token:
                 return None
             self._in_flight = False
             if not isinstance(result, dict) or result.get('ok') is not True:
-                self._record_failure()
-                return {'state': 'failed', 'code': 'bad_reply'}
-            self._last_success_at = now
-            self._confirmed_key = (state, meeting_id)
-            self._confirmed_version = version
-            changed = self._confirmed_version != self._notified_version
-            self._notified_version = self._confirmed_version
-            self._failures = 0
-            self._next_attempt_at = 0.0
-            return {'state': 'sent', 'confirmed': (state, meeting_id),
-                    'confirmed_changed': changed}
+                retry = self._record_failure()
+                outcome = {'state': 'failed', 'code': 'bad_reply'}
+            else:
+                self._last_success_at = now
+                self._confirmed_key = (state, meeting_id)
+                self._confirmed_version = version
+                changed = self._confirmed_version != self._notified_version
+                self._notified_version = self._confirmed_version
+                self._failures = 0
+                self._next_attempt_at = 0.0
+                outcome = {'state': 'sent', 'confirmed': (state, meeting_id),
+                           'confirmed_changed': changed}
+                retry = None
+        self._log_outcome(outcome, retry)
+        return outcome
+
+    def _log_outcome(self, outcome, retry, status=None):
+        seq = next_event_seq()
+        facts = self.diagnostics()
+        result = outcome['state']
+        if result == 'sent':
+            if outcome['confirmed_changed']:
+                LOG.info('presence report seq=%d result=sent confirmed=%s version=%d',
+                         seq, facts['confirmed'], facts['version'])
+            else:
+                LOG.debug('presence report seq=%d result=sent heartbeat=1 version=%d',
+                          seq, facts['version'])
+            return
+        if result in ('bad_token', 'upgrade_required'):
+            LOG.warning('presence report seq=%d result=%s min_supported=%s',
+                        seq, result, outcome.get('min_supported'))
+            return
+        level = logging.INFO if outcome['code'] == 'network' else logging.WARNING
+        LOG.log(level, 'presence report seq=%d result=failed code=%s status=%s '
+                       'failures=%d retry_in_s=%s',
+                seq, outcome['code'], status, facts['failures'], retry)
 
     def _record_failure(self):
         self._failures += 1
         delay = min(self.backoff_max,
                     self.backoff_base * (2 ** min(self._failures - 1, 6)))
         self._next_attempt_at = self.clock() + delay
+        return delay

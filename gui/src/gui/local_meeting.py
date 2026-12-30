@@ -14,6 +14,8 @@ from dataclasses import dataclass
 from datetime import date, datetime, time as dt_time, timedelta
 from pathlib import Path
 
+from .event_seq import next_event_seq
+
 LOG = logging.getLogger(__name__)
 
 REVIEW_SECONDS = 3.0
@@ -125,6 +127,10 @@ def _could_be_prefix(text, segments):
 def _result(state, reason, meeting_id=None, detail=None):
     return {'state': state, 'meeting_id': meeting_id, 'reason': reason,
             'detail': detail}
+
+
+def _ms(seconds):
+    return None if seconds is None else int(seconds * 1000)
 
 
 @dataclass
@@ -268,6 +274,12 @@ class ByteViewLogWatcher:
         self._falcon_tails = {}
         self._gap = False
         self._detail = None
+        self._tails: dict[str, str | None] = {'rtc': None, 'falcon': None}
+
+    def diagnostics(self):
+        """Sanitised layer facts for logs: no paths, content or identifiers."""
+        return {'rtc_cycles': len(self._rtc.active), 'falcon': self._falcon.state,
+                'rtc_tail': self._tails['rtc'], 'falcon_tail': self._tails['falcon']}
 
     def _discover(self, root):
         today = self.day_provider()
@@ -316,6 +328,7 @@ class ByteViewLogWatcher:
         """Consume new complete lines; return this round's gap codes."""
         issues = []
         sdk_events = []
+        kinds = {'rtc': [], 'falcon': []}
         for path in sdk_files:
             tail = self._sdk_tails.setdefault(
                 path, _LineTail(path, 'rtc', RTC_EVENT_PREFIX))
@@ -326,8 +339,7 @@ class ByteViewLogWatcher:
                     issues.append(f'rtc_{issue}')
                 if event is not None:
                     sdk_events.append(event)
-            if tail.tail_kind() == 'suspect':
-                issues.append('rtc_suspect_tail')
+            kinds['rtc'].append(tail.tail_kind())
         for event in sorted(sdk_events, key=lambda item: item.at):
             self._rtc.apply(event)
 
@@ -340,8 +352,15 @@ class ByteViewLogWatcher:
                     at = _event_time(day, line[:12])
                     if at is not None:
                         self._falcon.consume(line, at)
-            if tail.tail_kind() == 'suspect':
-                issues.append('falcon_suspect_tail')
+            kinds['falcon'].append(tail.tail_kind())
+        for layer, seen in kinds.items():
+            if 'suspect' in seen:
+                self._tails[layer] = 'suspect'
+                issues.append(f'{layer}_suspect_tail')
+            elif 'ordinary' in seen:
+                self._tails[layer] = 'ordinary'
+            else:
+                self._tails[layer] = None
         return issues
 
     def _combine(self):
@@ -390,6 +409,9 @@ class LocalMeetingPresence:
         self._poll_lock = threading.Lock()
         self._state = _result('unknown', 'not_started')
         self._pending_join = None
+        self._changed_at = None
+        self._last_tails = (None, None)
+        self._last_failure = None
 
     def snapshot(self):
         with self._lock:
@@ -432,39 +454,96 @@ class LocalMeetingPresence:
         while not self._stop.is_set():
             try:
                 self.poll_once()
-            except Exception:
-                LOG.exception('local meeting presence poll failed')
-                self._publish({'state': 'unknown', 'meeting_id': None,
-                               'reason': 'error'})
+                self._last_failure = None
+            except Exception as exc:  # noqa: BLE001 - the poll thread must survive
+                failure = (type(exc).__name__, getattr(exc, 'errno', None))
+                if failure != self._last_failure:
+                    self._last_failure = failure
+                    self._log_poll_failure(exc)
+                self._publish(_result('unknown', 'error', detail='read_error'))
             self._stop.wait(self.poll_interval)
 
     def poll_once(self):
         with self._poll_lock:
-            raw = self._ensure_watcher().refresh()
+            watcher = self._ensure_watcher()
+            started = self.clock()
+            raw = watcher.refresh()
             now = self.clock()
+            poll_ms = _ms(now - started)
+            facts = self._facts(watcher)
+            self._log_tails(facts, poll_ms)
             if raw['state'] == 'joined':
                 key = ('joined', raw['meeting_id'])
                 if self._pending_join is None or self._pending_join[0] != key:
                     self._pending_join = (key, now)
+                    if self._published_key() != key:
+                        self._log(logging.INFO, 'review_started', facts,
+                                  candidate='joined', review_s=self.review_seconds,
+                                  poll_ms=poll_ms)
                     return self.snapshot()
                 if now - self._pending_join[1] < self.review_seconds:
                     return self.snapshot()
                 self._pending_join = None
-                self._publish(raw)
+                self._publish(raw, now, facts, poll_ms)
                 return self.snapshot()
+            if (self._pending_join is not None
+                    and self._published_key() != self._pending_join[0]):
+                self._log(logging.INFO, 'review_cancelled', facts,
+                          candidate='joined',
+                          review_age_ms=_ms(now - self._pending_join[1]),
+                          poll_ms=poll_ms)
             self._pending_join = None
-            self._publish(raw)
+            self._publish(raw, now, facts, poll_ms)
             return self.snapshot()
 
-    def _publish(self, raw):
+    def _published_key(self):
+        current = self.snapshot()
+        return ('joined', current['meeting_id']) if current['state'] == 'joined' else None
+
+    @staticmethod
+    def _facts(watcher):
+        diagnostics = getattr(watcher, 'diagnostics', None)
+        return diagnostics() if callable(diagnostics) else {}
+
+    def _log(self, level, event, facts, **fields):
+        record = dict(facts)
+        record.update(fields)
+        LOG.log(level, 'local presence %s seq=%d %s', event, next_event_seq(),
+                ' '.join(f'{key}={value}' for key, value in record.items()))
+
+    def _log_tails(self, facts, poll_ms):
+        tails = (facts.get('rtc_tail'), facts.get('falcon_tail'))
+        if tails == self._last_tails:
+            return
+        self._last_tails = tails
+        self._log(logging.DEBUG, 'tails', facts, poll_ms=poll_ms)
+
+    @staticmethod
+    def _log_poll_failure(exc):
+        if isinstance(exc, OSError):
+            LOG.error('local presence poll failed seq=%d error=%s errno=%s',
+                      next_event_seq(), type(exc).__name__, exc.errno)
+            return
+        LOG.exception('local presence poll failed seq=%d', next_event_seq())
+
+    def _publish(self, raw, now=None, facts=None, poll_ms=None):
         state = _result(raw.get('state', 'unknown'),
                         raw.get('reason') or raw.get('state', 'unknown'),
                         raw.get('meeting_id') if raw.get('state') == 'joined' else None,
                         raw.get('detail'))
         with self._lock:
+            previous = dict(self._state)
             changed = state != self._state
             if changed:
                 self._state = state
+        if changed:
+            moment = self.clock() if now is None else now
+            since = None if self._changed_at is None else _ms(moment - self._changed_at)
+            self._changed_at = moment
+            self._log(logging.INFO, 'changed', facts or {},
+                      state=f'{state["state"]}/{state["reason"]}',
+                      prev=f'{previous["state"]}/{previous["reason"]}',
+                      detail=state['detail'], since_ms=since, poll_ms=poll_ms)
         if changed and self.on_change is not None:
             try:
                 self.on_change(dict(state))

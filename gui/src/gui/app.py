@@ -23,6 +23,7 @@ from . import diagnostics as diagnostics_mod
 from . import notifications as notifications_mod
 from . import platforms
 from .api import ApiError, GuiApiClient, NetworkError
+from .event_seq import next_event_seq
 from .login import LoginFlow
 from .presence import PresenceReporter
 from .permissions import all_granted, default_permissions, screen_permission_error
@@ -135,6 +136,7 @@ class Controller(QObject):
         self._auto_attempted_session_id = None
         self._settings_return_state = 'listing'
         self._binding_conflict_shown = False
+        self._gate_stop_job = None
         self._worker_lock = threading.Lock()
 
     @property
@@ -382,13 +384,19 @@ class Controller(QObject):
         return meeting_id == session.get('vc_meeting_id')
 
     def _capture_allowed(self, session_item):
+        return self._gate_cause(session_item) is None
+
+    def _gate_cause(self, session_item):
+        """Why capture is blocked for ``session_item``; ``None`` when allowed."""
         snapshot = self._refresh_local_state()
         if self._legacy_presence:
-            return snapshot.get('state') == 'joined'
+            return None if snapshot.get('state') == 'joined' else 'local_state'
         if not self._presence_matches_session(snapshot, session_item):
-            return False
-        return self.presence_reporter.is_confirmed(
-            'joined', snapshot.get('meeting_id'))
+            return 'local_state'
+        if self.presence_reporter.is_confirmed(
+                'joined', snapshot.get('meeting_id')):
+            return None
+        return 'unconfirmed'
 
     def _presence_notice_for(self, session_item):
         snapshot = self._refresh_local_state()
@@ -426,8 +434,25 @@ class Controller(QObject):
         if job is None or job.finished:
             return
         session = self.capture_session
-        if session is None or not self._capture_allowed(session):
-            self.do_stop_capture()
+        cause = 'no_session' if session is None else self._gate_cause(session)
+        if cause is not None:
+            self._stop_for_gate(cause)
+
+    def _stop_for_gate(self, cause):
+        job = self.job
+        if job is not None and self._gate_stop_job is not job:
+            self._gate_stop_job = job
+            self._log_gate_stop(cause)
+        self.do_stop_capture()
+
+    def _log_gate_stop(self, cause):
+        state = self.local_state
+        facts = self.presence_reporter.diagnostics()
+        LOG.info('local gate stop seq=%d cause=%s state=%s reason=%s detail=%s '
+                 'confirmed=%s confirm_age_s=%s failures=%s',
+                 next_event_seq(), cause, state.get('state'), state.get('reason'),
+                 state.get('detail'), facts.get('confirmed'),
+                 facts.get('confirm_age_s'), facts.get('failures'))
 
     def _auto_stop_ended_session(self, snapshot):
         """会话联动（STATE_MACHINES v2）：采集中的会话不再 running 时干净停止。
@@ -757,7 +782,7 @@ class Controller(QObject):
         self.local_state = dict(snapshot)
         if self.job is not None and not self.job.finished:
             if not self._presence_matches_session(snapshot, self.capture_session or {}):
-                self.do_stop_capture()
+                self._stop_for_gate('local_state')
         self.presence_reporter.update(snapshot.get('state'),
                                       snapshot.get('meeting_id'))
         self.local_presence_changed.emit(dict(snapshot))

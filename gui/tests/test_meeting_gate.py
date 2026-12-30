@@ -147,6 +147,57 @@ class MeetingGateTests(unittest.TestCase):
         self.assertIsNotNone(self.controller.job)
         self.assertFalse(self.controller.job.stop_requested)
 
+    def gate_stops(self, captured):
+        return [record.getMessage() for record in captured.records
+                if 'local gate stop' in record.getMessage()]
+
+    def test_gate_log_distinguishes_local_state_from_confirmation_expiry(self):
+        self.set_local('joined', ROOM, 'joined')
+        self.confirm()
+        self.controller.do_poll_sessions()
+        job = self.controller.job
+        with self.assertLogs('gui.app', level='INFO') as captured:
+            self.set_local('unknown', None, 'log_gap', 'rtc_suspect_tail')
+            self.controller.do_presence_tick()
+            self.controller.poll_capture_stats()
+        stops = self.gate_stops(captured)
+        self.assertEqual(len(stops), 1)
+        self.assertIn('cause=local_state', stops[0])
+        self.assertIn('state=unknown reason=log_gap detail=rtc_suspect_tail', stops[0])
+        self.assertNotIn(ROOM, '\n'.join(stops))
+
+        job.finish()
+        self.controller.poll_capture_stats()
+        self.now[0] += 5
+        self.set_local('joined', ROOM, 'joined')
+        self.confirm()
+        self.controller.do_poll_sessions()
+        self.assertFalse(self.controller.job.stop_requested)
+        self.client.presence_error = NetworkError('down')
+        self.now[0] += 16
+        with self.assertLogs('gui.app', level='INFO') as captured:
+            self.controller.do_presence_tick()
+        stops = self.gate_stops(captured)
+        self.assertEqual(len(stops), 1)
+        self.assertIn('cause=unconfirmed', stops[0])
+        self.assertIn('state=joined reason=joined detail=None', stops[0])
+        self.assertIn('confirmed=joined', stops[0])
+        self.assertNotIn('confirm_age_s=None', stops[0])
+        self.assertNotIn(ROOM, '\n'.join(stops))
+
+    def test_gate_logs_each_job_once_even_when_cause_changes(self):
+        self.set_local('joined', ROOM)
+        self.confirm()
+        self.controller.do_poll_sessions()
+        with self.assertLogs('gui.app', level='INFO') as captured:
+            self.controller.capture_session = None
+            self.controller.do_presence_tick()
+            self.set_local('left', None, 'left')
+            self.controller.poll_capture_stats()
+        stops = self.gate_stops(captured)
+        self.assertEqual(len(stops), 1)
+        self.assertIn('cause=no_session', stops[0])
+
     def test_manual_start_capture_also_requires_local_gate(self):
         self.set_local('joined', OTHER)
         self.confirm()

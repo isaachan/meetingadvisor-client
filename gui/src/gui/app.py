@@ -920,8 +920,8 @@ class MainWindow(QMainWindow):
             config_mod.load_state(controller.store)['auto_connect'])
         self.settings_page.auto_start_checkbox.setChecked(
             config_mod.auto_start_enabled(controller.store))
-        self.settings_page.pause_notifications_checkbox.setChecked(
-            config_mod.notification_paused(controller.store))
+        self.settings_page.notifications_checkbox.setChecked(
+            not config_mod.notification_paused(controller.store))
         self.dashboard_page.set_auto_connect(
             config_mod.load_state(controller.store)['auto_connect'])
 
@@ -1177,7 +1177,7 @@ class MainWindow(QMainWindow):
         self.tray.set_state(**state)
 
     def _on_notification_pause_changed(self, paused):
-        self.settings_page.pause_notifications_checkbox.setChecked(paused)
+        self.settings_page.notifications_checkbox.setChecked(not paused)
 
     def _activate_foreground(self):
         if QApplication.platformName() == 'cocoa':
@@ -1572,7 +1572,7 @@ class MainWindow(QMainWindow):
         if self._frozen:
             self._update_timer.start()
 
-    def _save_server(self, auto_connect, auto_start, notifications_paused=False):
+    def _save_server(self, auto_connect, auto_start, notifications_enabled=True):
         try:
             autostart.set_enabled(auto_start)
         except OSError as exc:
@@ -1580,7 +1580,7 @@ class MainWindow(QMainWindow):
             return
         config_mod.save_auto_start(self.controller.store, auto_start)
         config_mod.save_auto_connect(self.controller.store, auto_connect)
-        self.controller.do_set_notifications_paused(notifications_paused)
+        self.controller.do_set_notifications_paused(not notifications_enabled)
         self.dashboard_page.set_auto_connect(auto_connect)
         if auto_connect:
             self.controller._auto_attempted_session_id = None
@@ -1643,8 +1643,8 @@ class MainWindow(QMainWindow):
             config_mod.load_state(self.controller.store)['auto_connect'])
         self.settings_page.auto_start_checkbox.setChecked(
             config_mod.auto_start_enabled(self.controller.store))
-        self.settings_page.pause_notifications_checkbox.setChecked(
-            config_mod.notification_paused(self.controller.store))
+        self.settings_page.notifications_checkbox.setChecked(
+            not config_mod.notification_paused(self.controller.store))
         self._on_diagnostics_changed(
             self.controller.diagnostics.enabled,
             self.controller.diagnostics.has_exportable())

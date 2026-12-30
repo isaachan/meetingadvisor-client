@@ -43,9 +43,9 @@ class SettingsPage(QWidget):
         self.auto_start_checkbox = QCheckBox('开机自动启动')
         self.auto_start_checkbox.setChecked(DEFAULT_AUTO_START)
         layout.addWidget(self.auto_start_checkbox)
-        self.pause_notifications_checkbox = QCheckBox('暂停桌面弹出')
-        self.pause_notifications_checkbox.setChecked(False)
-        layout.addWidget(self.pause_notifications_checkbox)
+        self.notifications_checkbox = QCheckBox('开启自动弹出')
+        self.notifications_checkbox.setChecked(True)
+        layout.addWidget(self.notifications_checkbox)
         self.permissions_button = QPushButton('系统权限…')
         self.permissions_button.clicked.connect(self.permissions_clicked.emit)
         self.permissions_button.setVisible(False)
@@ -85,12 +85,12 @@ class SettingsPage(QWidget):
     def _emit_saved(self):
         self.saved.emit(self.auto_checkbox.isChecked(),
                         self.auto_start_checkbox.isChecked(),
-                        self.pause_notifications_checkbox.isChecked())
+                        self.notifications_checkbox.isChecked())
 
     def _restore_defaults(self):
         self.auto_checkbox.setChecked(DEFAULT_AUTO_CONNECT)
         self.auto_start_checkbox.setChecked(DEFAULT_AUTO_START)
-        self.pause_notifications_checkbox.setChecked(False)
+        self.notifications_checkbox.setChecked(True)
         self.show_error('')
 
     def set_diagnostics(self, *, enabled, has_export=False):

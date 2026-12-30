@@ -120,12 +120,12 @@ class AppSmokeTests(unittest.TestCase):
         self.controller.do_poll_sessions()
         self.window._open_settings()
         page = self.window.settings_page
-        self.assertFalse(page.pause_notifications_checkbox.isChecked())
-        page.pause_notifications_checkbox.setChecked(True)
+        self.assertTrue(page.notifications_checkbox.isChecked())
+        page.notifications_checkbox.setChecked(False)
         with patch('gui.app.autostart.set_enabled'):
             page._emit_saved()
         self.assertTrue(config_mod.notification_paused(self.store))
-        self.assertTrue(page.pause_notifications_checkbox.isChecked())
+        self.assertFalse(page.notifications_checkbox.isChecked())
 
         paused_event = {
             'id': 'n1', 'kind': 'reply', 'category': 'reply', 'title': '周会',
@@ -140,7 +140,7 @@ class AppSmokeTests(unittest.TestCase):
                       for action in self.window.tray.menu.actions()]
         self.assertNotIn('最近通知', menu_texts)
 
-        page.pause_notifications_checkbox.setChecked(False)
+        page.notifications_checkbox.setChecked(True)
         with patch('gui.app.autostart.set_enabled'):
             page._emit_saved()
         self.assertFalse(config_mod.notification_paused(self.store))

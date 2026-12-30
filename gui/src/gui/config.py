@@ -23,6 +23,7 @@ LEGACY_SERVICE = 'macos-gui'  # 2026-11-23 模块更名前的服务名；仅用�
 KEY_SERVER_URL = 'server_url'
 KEY_DEVICE_TOKEN = 'device_token'
 KEY_AUTO_CONNECT = 'auto_connect'
+KEY_STOPPED_SESSION = 'stopped_session'
 KEY_AUTO_START = 'auto_start'
 KEY_TRAY_HINT_SHOWN = 'tray_hint_shown'
 KEY_LEGACY_MIGRATED = 'legacy_migrated'

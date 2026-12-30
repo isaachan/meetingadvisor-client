@@ -4,6 +4,7 @@ from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (QCheckBox, QDialog, QHBoxLayout, QLabel,
                                QPushButton, QVBoxLayout, QWidget)
 
+from . import connection_action
 from ..config import DEFAULT_AUTO_CONNECT, DEFAULT_AUTO_START
 
 # Detector sources that cannot distinguish "not in a meeting" from a failed or
@@ -279,6 +280,7 @@ class DashboardPage(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.session = None
+        self.stopped_session_id = ''
         self.auto_connect = DEFAULT_AUTO_CONNECT
         self.capturing = False
         self.connected = False
@@ -349,11 +351,16 @@ class DashboardPage(QWidget):
         field.setAccessibleName(text)
         field.setText(field.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, width))
 
+    def set_stopped_session(self, session_id):
+        self.stopped_session_id = session_id
+        self._render()
+
     def set_auto_connect(self, enabled):
         self.auto_connect = enabled
         self._render()
 
     def update_sessions(self, snapshot):
+        self.presence_notice = snapshot.get('presence_notice', '')
         name = str((snapshot.get('user') or {}).get('name') or '').strip()
         self.avatar.setText(name[:1])
         self.avatar.setVisible(bool(name))
@@ -390,6 +397,7 @@ class DashboardPage(QWidget):
     def start_run(self, session):
         self.session = session
         self.capturing = True
+        self.presence_notice = ''
         self.connected = False
         self.loopback_up = False
         self.in_meeting = None
@@ -438,7 +446,11 @@ class DashboardPage(QWidget):
 
     def _render(self):
         session = self.session
+        stopped = bool(session and session['session_id'] == self.stopped_session_id)
         device_failed = self.mic_state in ('no_device', 'error')
+        can_connect = bool(session and session.get('phase') == 'running' and
+                           session.get('recorder_command_args') and not self.presence_notice
+                           and not self.offline)
         title = ''
         if session is None:
             color, label = '#b7c0ca', '等待飞书会话'
@@ -452,6 +464,10 @@ class DashboardPage(QWidget):
                 label = '会话已暂停'
             elif session.get('phase') == 'draining':
                 label = '会话即将结束'
+            elif not self.capturing and self.presence_notice:
+                label = '等待进入目标会议'
+            elif not self.capturing and can_connect:
+                label = '会议已就绪'
             elif self.capturing and device_failed:
                 color, label = '#d8645e', '设备不可用'
             elif self.capturing and self.loopback_up and self.in_meeting is False:
@@ -460,6 +476,10 @@ class DashboardPage(QWidget):
                 color, label = '#407aab', '连接中…'
             if self.connected and not device_failed:
                 color, label = '#38a976', '已上线'
+            if stopped and self.capturing:
+                color, label = '#b7c0ca', '正在停止…'
+            elif stopped and session.get('phase') == 'running':
+                label = '本次已停止'
         # While capture is healthy the uplinks are the source of truth: a
         # transient advisor poll failure or a stale hint must not paint the
         # orb red ("service unreachable") during a working meeting.
@@ -474,19 +494,23 @@ class DashboardPage(QWidget):
                            mic_state=self.mic_state)
         self._set_text(self.status_label, label, 350)
         self._set_text(self.meeting_label, title, 350)
-        can_connect = bool(session and session.get('phase') == 'running' and
-                           session.get('recorder_command_args'))
         mic = {'muted': '麦克风已静音', 'open': '麦克风已开启',
                'no_device': '麦克风不可用', 'error': '麦克风不可用'}
         if self.capturing:
             detail = mic.get(self.mic_state, '麦克风状态未知')
+        elif stopped and self.auto_connect:
+            detail = '本次会议不会自动重连'
+        elif self.presence_notice:
+            detail = self.presence_notice
         else:
             detail = '自动连接已开启' if self.auto_connect else '手动连接'
-        self.detail.setText(detail)
-        show_action = not self.auto_connect and (self.capturing or can_connect)
+        self._set_text(self.detail, detail, 350 if self.presence_notice and not self.capturing else 210)
+        action = connection_action(capturing=self.capturing,
+                                   auto_connect=self.auto_connect, stopped=stopped)
+        show_action = bool(action) and (self.capturing or can_connect)
         self.connect_button.setVisible(show_action)
         self.connect_button.setEnabled(show_action)
-        self.connect_button.setText('断开' if self.capturing else '连接')
+        self.connect_button.setText(action)
         if self.connect_button.property('primary') != (not self.capturing):
             self.connect_button.setProperty('primary', not self.capturing)
             self.connect_button.style().unpolish(self.connect_button)
@@ -496,6 +520,7 @@ class DashboardPage(QWidget):
             'label': label,
             'title': title,
             'capturing': self.capturing,
+            'stopped': stopped,
             'can_connect': can_connect,
             'auto_connect': self.auto_connect,
         })

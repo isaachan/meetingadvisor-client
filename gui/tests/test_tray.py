@@ -69,19 +69,24 @@ class TrayTests(unittest.TestCase):
         self.assertTrue(icon.connect_action.isEnabled())
         self.assertFalse(icon.disconnect_action.isVisible())
 
-    def test_auto_connect_disables_connect_and_disconnect_actions(self):
+    def test_auto_mode_offers_stop_then_explicit_reconnect(self):
         icon = tray.TrayIcon()
         self.addCleanup(icon.tray.hide)
         self.addCleanup(icon._retry_timer.stop)
         icon.set_state(color='#38a976', label='已上线', title='周会',
                        capturing=True, can_connect=True, auto_connect=True)
         self.assertTrue(icon.disconnect_action.isVisible())
-        self.assertFalse(icon.disconnect_action.isEnabled())
+        self.assertTrue(icon.disconnect_action.isEnabled())
+        self.assertEqual(icon.disconnect_action.text(), '停止本次连接')
         self.assertFalse(icon.connect_action.isEnabled())
+        icon.set_state(color='#b7c0ca', label='本次已停止', stopped=True,
+                       capturing=False, can_connect=True, auto_connect=True)
+        self.assertTrue(icon.connect_action.isEnabled())
+        self.assertEqual(icon.connect_action.text(), '重新连接')
 
         icon.set_state(color='#b7c0ca', label='已断开',
                        capturing=False, can_connect=True, auto_connect=True)
-        self.assertTrue(icon.connect_action.isVisible())
+        self.assertFalse(icon.connect_action.isVisible())
         self.assertFalse(icon.connect_action.isEnabled())
         icon.set_state(color='#b7c0ca', label='已断开',
                        capturing=False, can_connect=True, auto_connect=False)

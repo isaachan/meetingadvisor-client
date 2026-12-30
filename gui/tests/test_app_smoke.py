@@ -680,7 +680,7 @@ class AppSmokeTests(unittest.TestCase):
         self.controller.do_poll_sessions()
         page = self.window.dashboard_page
         self.assertEqual(page.session['session_id'], 's-1')
-        self.assertEqual(page.status_label.text(), '已断开')
+        self.assertEqual(page.status_label.text(), '会议已就绪')
         self.assertTrue(page.connect_button.isVisibleTo(page))
         self.assertIn('Kai Han', page.identity.text())
         self.assertEqual(page.meeting_label.text(), '周会 · 111')
@@ -750,7 +750,7 @@ class AppSmokeTests(unittest.TestCase):
         self.assertEqual(page.status_label.text(), '连接中…')
         job.finish()
         self.controller.poll_capture_stats()
-        self.assertEqual(page.status_label.text(), '已断开')
+        self.assertEqual(page.status_label.text(), '会议已就绪')
 
     def test_green_requires_meeting_presence(self):
         self.login_with_stored_token()
@@ -904,13 +904,53 @@ class AppSmokeTests(unittest.TestCase):
         self.controller.do_poll_sessions()
         job = self.controller.job
         self.assertIsNotNone(job)
-        self.assertFalse(self.window.dashboard_page.connect_button.isVisible())
+        self.assertEqual(self.window.dashboard_page.connect_button.text(), '停止本次连接')
         self.assertTrue(self.window.tray.disconnect_action.isVisible())
-        self.assertFalse(self.window.tray.disconnect_action.isEnabled())
+        self.assertTrue(self.window.tray.disconnect_action.isEnabled())
         job.finish()
         self.controller.poll_capture_stats()
         self.controller.do_poll_sessions()
         self.assertIsNone(self.controller.job)
+
+    def test_manual_button_only_available_after_local_meeting_confirmation(self):
+        self.controller.local_presence = lambda: False
+        self.login_with_stored_token()
+        self.controller.do_poll_sessions()
+        page = self.window.dashboard_page
+        self.assertTrue(page.connect_button.isHidden())
+        self.assertFalse(self.window.tray.connect_action.isEnabled())
+        self.assertEqual(page.status_label.text(), '等待进入目标会议')
+        self.controller.local_presence = lambda: True
+        self.controller.do_poll_sessions()
+        self.assertFalse(page.connect_button.isHidden())
+        self.assertTrue(self.window.tray.connect_action.isEnabled())
+
+    def test_stop_and_reconnect_across_dashboard_and_tray(self):
+        config_mod.save_auto_connect(self.store, True)
+        page = self.window.dashboard_page
+        page.set_auto_connect(True)
+        self.login_with_stored_token()
+        self.controller.do_poll_sessions()
+        self.controller.poll_capture_stats()
+        self.assertEqual(page.status_label.text(), '已上线')
+        page.connect_button.click()
+        self.assertTrue(self.controller.job.stop_requested)
+        self.assertEqual(page.status_label.text(), '正在停止…')
+        self.controller.poll_capture_stats()
+        self.controller.do_permissions_ready()
+        self.assertIsNone(self.controller.job)
+        self.assertEqual(page.status_label.text(), '本次已停止')
+        self.assertEqual(page.connect_button.text(), '重新连接')
+        self.assertTrue(config_mod.auto_connect_enabled(self.store))
+        self.controller.run_async = lambda work: work()
+        self.window.tray.connect_action.trigger()
+        self.assertIsNotNone(self.controller.job)
+        self.assertEqual(self.window.tray.disconnect_action.text(), '停止本次连接')
+        self.window.tray.disconnect_action.trigger()
+        self.controller.poll_capture_stats()
+        self.assertIsNone(self.controller.job)
+        page.connect_button.click()
+        self.assertTrue(self.controller.capturing)
 
     def test_auto_connects_by_default_without_a_saved_preference(self):
         self.store.delete(config_mod.KEY_AUTO_CONNECT)
@@ -1210,7 +1250,7 @@ class AppSmokeTests(unittest.TestCase):
     def test_dashboard_state_drives_tray_tooltip(self):
         self.login_with_stored_token()
         self.controller.do_poll_sessions()
-        self.assertIn('已断开', self.window.tray.tray.toolTip())
+        self.assertIn('会议已就绪', self.window.tray.tray.toolTip())
         self.assertIn('周会', self.window.tray.tray.toolTip())
 
     def test_tray_connect_and_disconnect_actions(self):

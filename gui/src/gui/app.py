@@ -66,6 +66,7 @@ class Controller(QObject):
     binding_conflict = Signal(dict)     # bound_device when login hits an existing device
     binding_conflict_failed = Signal(str)
     binding_conflict_closed = Signal()
+    stopped_session_changed = Signal(str)
     sessions_updated = Signal(dict)     # normalized snapshot
     offline_changed = Signal(bool)
     update_required = Signal(dict)      # announced once per process {min_supported, ...}
@@ -118,6 +119,7 @@ class Controller(QObject):
         self.notification_store = notifications_mod.NotificationStore(state_path)
         self._notifications_supported = True
         self.auto_reconnect = AutoReconnect()
+        self.stopped_session_id = store.get(config_mod.KEY_STOPPED_SESSION) or ''
         self._auto_notified_session_id = None
         self._screen_permission_rejected = False
         self._permissions_stop_pending = False
@@ -307,7 +309,7 @@ class Controller(QObject):
         self.binding_conflict_closed.emit()
         self.login_status.emit('已取消换机，请重新获取登录链接后重试')
 
-    def do_poll_sessions(self):
+    def do_poll_sessions(self, *, connect_id=None):
         if self.token is None:
             return None
         if self.client is None:
@@ -336,36 +338,40 @@ class Controller(QObject):
             return None
         self._set_offline(False)
         self._auto_stop_ended_session(snapshot)
-        self.sessions_updated.emit(snapshot)
         sessions = snapshot['sessions']
-        if len(sessions) != 1:
+        selected = sessions[0] if len(sessions) == 1 else None
+        candidate = (selected is not None and selected['phase'] == 'running'
+                     and self.job is None and self.state in ('listing', 'capturing'))
+        allowed = candidate and self._capture_allowed(selected)
+        notice = self._presence_notice_for(selected) if candidate and not allowed else ''
+        snapshot['presence_notice'] = notice
+        self.sessions_updated.emit(snapshot)
+        if selected is None:
             self._auto_attempted_session_id = None
-            self._update_local_presence_notice('')
-        elif (config_mod.auto_connect_enabled(self.store) and
-              sessions[0]['phase'] == 'running' and self.job is None and
-              self.state in ('listing', 'capturing')):
-            selected = sessions[0]
-            allowed = self._capture_allowed(selected)
-            if selected.get('activation') == 'auto':
-                if self.auto_reconnect.ready(selected['session_id']) and allowed:
-                    self.auto_reconnect.attempted()
-                    self.do_start_capture(selected)
-            elif self._auto_attempted_session_id != selected['session_id']:
-                if allowed:
-                    self._auto_attempted_session_id = selected['session_id']
-                    self.do_start_capture(selected)
-            if not allowed:
-                self._update_local_presence_notice(
-                    self._presence_notice_for(selected))
-            else:
-                self._update_local_presence_notice('')
-        elif (len(sessions) == 1 and sessions[0]['phase'] == 'running'
-              and self.job is None and self.state in ('listing', 'capturing')):
-            self._update_local_presence_notice(
-                self._presence_notice_for(sessions[0]))
-        else:
-            self._update_local_presence_notice('')
+        stopped = bool(selected and selected['session_id'] == self.stopped_session_id)
+        self._update_local_presence_notice('' if stopped and connect_id is None else notice)
+        if allowed:
+            self._maybe_connect(selected, connect_id)
         return snapshot
+
+    def _maybe_connect(self, selected, connect_id):
+        session_id = selected['session_id']
+        stopped = session_id == self.stopped_session_id
+        automatic = config_mod.auto_connect_enabled(self.store)
+        # A queued click must only start the session the user saw.
+        if connect_id is not None:
+            if session_id == connect_id and (not automatic or stopped):
+                self.do_start_capture(selected)
+            return
+        if stopped or not automatic:
+            return
+        if selected.get('activation') == 'auto':
+            if self.auto_reconnect.ready(session_id):
+                self.auto_reconnect.attempted()
+                self.do_start_capture(selected)
+        elif self._auto_attempted_session_id != session_id:
+            self._auto_attempted_session_id = session_id
+            self.do_start_capture(selected)
 
     def _presence_matches_session(self, state, session):
         if state.get('state') != 'joined':
@@ -704,6 +710,9 @@ class Controller(QObject):
         if self.quitting:
             job.request_stop()
             return job
+        if session_item['session_id'] == self.stopped_session_id:
+            self._set_stopped_session('')
+            self._auto_attempted_session_id = session_item['session_id']
         LOG.info('capture started')
         self._enter('capturing')
         self.capture_started.emit(session_item)
@@ -770,6 +779,26 @@ class Controller(QObject):
         self._presence_bound_client = None
         self._last_presence_notice = ''
         self.capture_session = None
+
+    def _set_stopped_session(self, session_id):
+        self.stopped_session_id = session_id
+        self.stopped_session_changed.emit(session_id)
+        try:
+            self.store.set(config_mod.KEY_STOPPED_SESSION, session_id)
+        except OSError:
+            LOG.warning('could not persist session stop preference', exc_info=True)
+
+    def do_user_disconnect(self):
+        # Only an explicit user action opts out. Gate loss, exit and transport
+        # errors must leave the automatic retry policy intact.
+        job = self.job
+        if job is None:
+            return
+        try:
+            if config_mod.auto_connect_enabled(self.store):
+                self._set_stopped_session(job.session_id)
+        finally:
+            job.request_stop()
 
     def do_stop_capture(self):
         job = self.job
@@ -916,7 +945,7 @@ class MainWindow(QMainWindow):
         self.tray = TrayIcon(self)
         self.tray.open_requested.connect(self._show_from_tray)
         self.tray.connect_requested.connect(self._tray_connect)
-        self.tray.disconnect_requested.connect(self.controller.do_stop_capture)
+        self.tray.disconnect_requested.connect(self.controller.do_user_disconnect)
         self.tray.settings_requested.connect(self._tray_settings)
         self.tray.update_requested.connect(self._on_update_action)
         self.tray.quit_requested.connect(self._tray_quit)
@@ -954,6 +983,8 @@ class MainWindow(QMainWindow):
         controller.local_presence_changed.connect(self._on_local_presence_changed)
         controller.presence_confirmed.connect(self._on_presence_confirmed)
         controller.local_presence_notice.connect(self._on_local_presence_notice)
+        controller.stopped_session_changed.connect(self.dashboard_page.set_stopped_session)
+        self.dashboard_page.set_stopped_session(controller.stopped_session_id)
         controller.sessions_updated.connect(self.dashboard_page.update_sessions)
         controller.offline_changed.connect(self.dashboard_page.set_offline)
         controller.capture_started.connect(self.dashboard_page.start_run)
@@ -975,7 +1006,7 @@ class MainWindow(QMainWindow):
             lambda: controller.run_async(controller.do_start_login))
         self.dashboard_page.settings_button.clicked.connect(self._tray_settings)
         self.dashboard_page.connect_clicked.connect(self._start_capture)
-        self.dashboard_page.disconnect_clicked.connect(self.controller.do_stop_capture)
+        self.dashboard_page.disconnect_clicked.connect(self.controller.do_user_disconnect)
         if controller.permissions is not None:
             self.permissions_dialog = PermissionsDialog(controller.permissions, self)
             self.permissions_dialog.prepared.connect(self._permissions_ready)
@@ -1641,7 +1672,7 @@ class MainWindow(QMainWindow):
             self.dashboard_page.set_error('当前会话无法连接')
             return
         self.controller.run_async(
-            lambda: self.controller.do_start_capture(session))
+            lambda: self.controller.do_poll_sessions(connect_id=session['session_id']))
 
     def _on_capture_finished(self, result):
         if self.controller.quitting:

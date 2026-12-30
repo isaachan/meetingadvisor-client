@@ -13,6 +13,8 @@ from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QCursor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 
+from . import connection_action
+
 IDLE_COLOR = '#b7c0ca'
 BRAND_COLOR = '#3D7BFF'
 
@@ -173,17 +175,20 @@ class TrayIcon(QObject):
             self.menu.popup(QCursor.pos())
 
     def set_state(self, *, color, label, title='', capturing=False,
-                  can_connect=False, auto_connect=False):
+                  can_connect=False, auto_connect=False, stopped=False):
         tooltip = f'会参谋 · {title} · {label}' if title else f'会参谋 · {label}'
         self.tray.setToolTip(tooltip)
         if color != self._color:
             self._color = color
             self.tray.setIcon(tray_icon(color))
-        self.connect_action.setVisible(not capturing)
-        self.connect_action.setEnabled(
-            can_connect and not capturing and not auto_connect)
-        self.disconnect_action.setVisible(capturing)
-        self.disconnect_action.setEnabled(capturing and not auto_connect)
+        action = connection_action(capturing=capturing, auto_connect=auto_connect,
+                                   stopped=stopped)
+        self.connect_action.setText(action if not capturing else '连接')
+        self.disconnect_action.setText(action if capturing else '断开')
+        self.connect_action.setVisible(bool(action) and not capturing)
+        self.connect_action.setEnabled(bool(action) and not capturing and can_connect)
+        self.disconnect_action.setVisible(bool(action) and capturing)
+        self.disconnect_action.setEnabled(bool(action) and capturing)
 
     def set_update(self, text, *, enabled=True):
         """Update the single version/state-aware update menu entry."""

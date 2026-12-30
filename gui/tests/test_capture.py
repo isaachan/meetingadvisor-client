@@ -37,9 +37,16 @@ class FakeIngest:
         self.port = None
 
     def start(self):
-        threading.Thread(target=self._serve, daemon=True).start()
+        self.thread = threading.Thread(target=self._serve, daemon=True)
+        self.thread.start()
         self.started.wait(timeout=5)
         return self
+
+    def close(self):
+        self.loop.call_soon_threadsafe(self.shutdown.set_result, None)
+        self.thread.join(timeout=5)
+        if self.thread.is_alive():
+            raise TimeoutError('fake ingest did not shut down')
 
     def _serve(self):
         asyncio.set_event_loop(self.loop)
@@ -80,10 +87,14 @@ class FakeIngest:
             async with websockets.serve(handler, '127.0.0.1', 0,
                                         max_size=2 ** 21) as server:
                 self.port = server.sockets[0].getsockname()[1]
+                self.shutdown = self.loop.create_future()
                 self.started.set()
-                await asyncio.Future()
+                await self.shutdown
 
-        self.loop.run_until_complete(main())
+        try:
+            self.loop.run_until_complete(main())
+        finally:
+            self.loop.close()
 
 
 def wait_until(predicate, timeout=10.0, interval=0.05):
@@ -99,8 +110,7 @@ def wait_until(predicate, timeout=10.0, interval=0.05):
 class CaptureJobTests(unittest.TestCase):
     def setUp(self):
         self.server = FakeIngest().start()
-        self.addCleanup(self.server.loop.call_soon_threadsafe,
-                        self.server.loop.stop)
+        self.addCleanup(self.server.close)
         self.tmp = TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.out_root = Path(self.tmp.name) / 'audio'

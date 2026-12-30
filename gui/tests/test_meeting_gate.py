@@ -76,6 +76,28 @@ class MeetingGateTests(unittest.TestCase):
         self.controller.do_poll_sessions()
         self.assertIsNotNone(self.controller.job)
 
+    def test_reconnect_must_pass_presence_gate_before_resuming_automatic_attempts(self):
+        self.set_local('joined', ROOM)
+        self.confirm()
+        self.controller.do_poll_sessions()
+        self.controller.do_user_disconnect()
+        self.controller.poll_capture_stats()
+        self.set_local('joined', OTHER)
+        self.confirm()
+        self.controller.do_poll_sessions(connect_id='s-1')
+        self.assertIsNone(self.controller.job)
+        self.now[0] += 30
+        self.set_local('joined', ROOM)
+        self.confirm()
+        self.controller.do_poll_sessions()
+        self.assertIsNone(self.controller.job)
+        self.controller.do_poll_sessions(connect_id='s-1')
+        self.assertTrue(self.controller.capturing)
+        self.controller.job.finish(exit_code=3)
+        self.controller.poll_capture_stats()
+        self.controller.do_poll_sessions()
+        self.assertTrue(self.controller.capturing)
+
     def test_local_switch_or_leave_stops_capture_immediately(self):
         self.set_local('joined', ROOM)
         self.confirm()

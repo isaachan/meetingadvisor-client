@@ -93,6 +93,30 @@ class AutomaticControllerTests(unittest.TestCase):
         self.assertIsNot(self.controller.job, first)
         self.assertEqual(len(self.notices), 1)
 
+    def test_user_stop_survives_restart_and_only_blocks_current_session(self):
+        self.controller.do_poll_sessions()
+        first = self.controller.job
+        self.controller.do_user_disconnect()
+        self.assertTrue(first.stop_requested)
+        self.controller.poll_capture_stats()
+        self.now += 120
+        self.controller.do_poll_sessions()
+        self.assertIsNone(self.controller.job)
+        restarted = Controller(self.store, client_factory=lambda: self.client,
+                               job_factory=lambda args, out_root: FakeJob(args),
+                               local_presence=lambda: True)
+        restarted.do_boot()
+        session = self.client.sessions_payload['sessions'][0]
+        for phase in ('running', 'paused', 'running'):
+            session['phase'] = phase
+            restarted.do_poll_sessions()
+            self.assertIsNone(restarted.job)
+        session['session_id'] = session['recorder_command_args']['session'] = 's-2'
+        restarted.do_poll_sessions(connect_id='s-1')
+        self.assertIsNone(restarted.job)
+        restarted.do_poll_sessions()
+        self.assertEqual(restarted.job.session_id, 's-2')
+
     def test_paused_then_running_can_automatically_reconnect(self):
         self.controller.do_poll_sessions()
         job = self.controller.job

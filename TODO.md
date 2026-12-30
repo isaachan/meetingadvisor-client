@@ -1,5 +1,11 @@
 # 待办
 
+- [ ] **T118 · P0 记录本机 presence 判定、停采与上报时序**（GUI）：见[诊断与验收](docs/plans/2026-12-30-presence-mic.md#t118)。
+- [ ] **T119 · P0 避免普通 ByteView 日志分段写入触发误停采**（GUI）：见[解析边界与回归](docs/plans/2026-12-30-presence-mic.md#t119)。
+- [ ] **T120 · P1 修复 Windows 飞书静音检测过期、控件丢失导致的 mic 反复关流**（recorder）：见[实现方向与真机验收](docs/plans/2026-12-30-presence-mic.md#t120)。
+- [ ] **T121 · 核对 11:13:26 暂停来源及 gap 差异，评估短暂 unknown 对会话与 STT 的影响**（由开发者转交服务端团队）：见[服务端交接](docs/plans/2026-12-30-presence-mic-server.md)。
+- [x] **T117 · 记录 12 月 30 日 Windows 会中反复暂停与 mic 中断的排查结果**：见[事件复盘与分工](docs/plans/2026-12-30-presence-mic.md)。仅文档交接，修复与现场验收待完成。
+
 - [x] **T116 · 设置页通知开关改为「开启自动弹出」并反转勾选语义**（2026-12-30）：设置页 checkbox 文案由「暂停桌面弹出」改为「开启自动弹出」，勾选表示开启弹出（默认开启），取消勾选才保存为暂停；兼容已有 `notification_paused` 持久化字段并反转 UI 映射，同步冒烟回归与 GUI README/DESIGN 文案；GUI 365 项单测、ruff、pyright 通过。
 
 - [x] **T115 · 修复细线光环主页在灰色系统底板上出现白色条块**：显式绘制统一背景，标签与底栏透明，使用灰色父窗口回归。

@@ -10,12 +10,12 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
-from urllib import error, parse, request
+from urllib import parse, request
 
 from gui.api import ApiError, GuiApiClient
 from gui.capture import CaptureJob
 from recorder.audio import FakeSource
-from test_bed import TestBed, wait_until
+from test_bed import TestBed, message_title, wait_until
 
 OPENER = request.build_opener(request.ProxyHandler({}))
 
@@ -42,7 +42,7 @@ class GuiE2eTests(unittest.TestCase):
 
     def link_login(self, open_id):
         """Link login with the stub browser (code IS the open_id)."""
-        start = self.api.login_start()
+        start = self.api.login_start('E2E-Test-Mac')
         self.assertTrue(start['login_url'].startswith('https://accounts.feishu.cn/'))
         state = parse.parse_qs(parse.urlsplit(start['login_url']).query)['state'][0]
         callback = (f'http://127.0.0.1:{self.bed.ports["auth"]}/oauth/callback?'
@@ -76,33 +76,45 @@ class GuiE2eTests(unittest.TestCase):
         self.assertEqual(poll['user']['open_id'], 'ou_A')
         self.assertEqual(poll['user']['email'], 'ou_A@stub.local')
 
-        # 2) GUI 登录后飞书已授权，入会仅要求补齐 Jira；NSDP 可选。
+        # 2) GUI 登录后飞书已授权，入会仍要求补齐 Jira；NSDP 可选。
         self.assertEqual(self.api.sessions(device_token)['sessions'], [])
-        with self.assertRaises(error.HTTPError) as caught:
-            http_post_json(f'http://127.0.0.1:{bed.ports["api"]}/sessions',
-                           {'owner_open_id': 'ou_A', 'meeting_ref': {'no': '123456789'}},
-                           key='gui-e2e-missing')
-        missing = json.loads(caught.exception.read())['error']['missing_credentials']
-        self.assertEqual([item['provider'] for item in missing], ['jira'])
-        bed.token_submit('ou_A', 'jira', 'stub-jira-token')
-        status, created = http_post_json(
-            f'http://127.0.0.1:{bed.ports["api"]}/sessions',
-            {'owner_open_id': 'ou_A', 'meeting_ref': {'no': '123456789'}},
-            key='gui-e2e-join-1')
-        self.assertEqual(status, 200)
-        session_id = created['session_id']
+        bed.enter_meeting('ou_A', '123456789')
+        self.api.presence(device_token, 'joined', '123456789')
 
-        # 3) GUI 发现会话：args 与建会响应一致、指向床 ingest
-        snapshot = self.api.sessions(device_token)
-        item = next(s for s in snapshot['sessions'] if s['session_id'] == session_id)
+        def jira_notice():
+            return any(message_title(message) == '自动上线需要授权'
+                       and 'jira' in str(message)
+                       for message in bed.bus.dms_to('ou_A'))
+
+        self.assertTrue(wait_until(jira_notice, timeout=20))
+        self.assertEqual(self.api.sessions(device_token)['sessions'], [])
+        bed.token_submit('ou_A', 'jira', 'stub-jira-token')
+        self.api.presence(device_token, 'joined', '123456789')
+
+        snapshot = {}
+
+        def activated():
+            snapshot['sessions'] = self.api.sessions(device_token)['sessions']
+            return len(snapshot['sessions']) == 1
+
+        self.assertTrue(wait_until(activated, timeout=30))
+        item = snapshot['sessions'][0]
+        session_id = item['session_id']
+        self.assertEqual(item['meeting_no'], '123456789')
+        self.assertEqual(item['vc_meeting_id'], '123456789')
         self.assertEqual(item['phase'], 'running')
+
+        # 3) GUI 发现会话：presence 匹配，args 指向床 ingest
         args = item['recorder_command_args']
+        self.assertIsNotNone(args)
         self.assertEqual(args['session'], session_id)
-        self.assertEqual(args['token'], created['recorder_command_args']['token'])
+        self.assertEqual(args['event'], 'cal_stub/evt_123456789')
         self.assertEqual(args['url'],
                          f"ws://127.0.0.1:{bed.ports['ingest']}/ingest")
+        self.assertTrue(args['token'])
 
         # 4) 真 CaptureJob 推流（FakeSource）→ ack → 干净停止
+        self.api.presence(device_token, 'joined', '123456789')
         with tempfile.TemporaryDirectory() as tmp:
             source = FakeSource('loopback')
             job = CaptureJob(args, out_root=Path(tmp), sources=[source])
@@ -124,7 +136,7 @@ class GuiE2eTests(unittest.TestCase):
                         'source never drained')
 
         # 6) 结束会议 → draining/ended → GUI 列表 args 置 null（或离开活动列表）
-        status, ended = http_post_json(
+        _status, ended = http_post_json(
             f'http://127.0.0.1:{bed.ports["api"]}/sessions/{session_id}/end',
             {'owner_open_id': 'ou_A'})
         self.assertIn(ended['phase'], ('draining', 'ended'))

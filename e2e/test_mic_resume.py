@@ -66,10 +66,12 @@ class MicResumeTests(unittest.IsolatedAsyncioTestCase):
             SessionStore.initialize(db)
             store = SessionStore(db)
             self.addCleanup(store.close)
+            store.register_device('dev-A', 'ou_A', now=time.time())
+            store.update_presence('dev-A', 'joined', 'vc-1', now=time.time())
             session, *_ = store.create_session(
                 owner_open_id='ou_A', meeting_no='123456789', title='Mic resume',
                 event_calendar_id='cal_x', event_id='evt_y', description='',
-                now=time.time())
+                vc_meeting_id='vc-1', now=time.time())
             assert session is not None
             session_id = session['session_id']
             token_row = store.session_token(session_id)

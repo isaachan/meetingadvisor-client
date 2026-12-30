@@ -69,6 +69,24 @@ class TrayTests(unittest.TestCase):
         self.assertTrue(icon.connect_action.isEnabled())
         self.assertFalse(icon.disconnect_action.isVisible())
 
+    def test_auto_connect_disables_connect_and_disconnect_actions(self):
+        icon = tray.TrayIcon()
+        self.addCleanup(icon.tray.hide)
+        self.addCleanup(icon._retry_timer.stop)
+        icon.set_state(color='#38a976', label='已上线', title='周会',
+                       capturing=True, can_connect=True, auto_connect=True)
+        self.assertTrue(icon.disconnect_action.isVisible())
+        self.assertFalse(icon.disconnect_action.isEnabled())
+        self.assertFalse(icon.connect_action.isEnabled())
+
+        icon.set_state(color='#b7c0ca', label='已断开',
+                       capturing=False, can_connect=True, auto_connect=True)
+        self.assertTrue(icon.connect_action.isVisible())
+        self.assertFalse(icon.connect_action.isEnabled())
+        icon.set_state(color='#b7c0ca', label='已断开',
+                       capturing=False, can_connect=True, auto_connect=False)
+        self.assertTrue(icon.connect_action.isEnabled())
+
     def test_tray_does_not_assign_platform_context_menu(self):
         icon = tray.TrayIcon()
         self.addCleanup(icon.tray.hide)

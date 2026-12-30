@@ -1,5 +1,6 @@
 # 待办
 
+- [x] **T110 · 自动连接开启时禁用托盘连接/断开项**（2026-12-30）：客户端托盘菜单 `set_state()` 只按 `capturing` 切换连接/断开，丢失旧主页按钮 `setVisible(not self.auto_connect)` 的自动模式限制，导致勾选「发现会话后自动连接」并自动上线后仍可点击「断开」；现在 `DashboardPage` 将 `auto_connect` 传入托盘状态，自动连接开启时「连接」「断开」均保持可见但禁用，关闭自动连接后恢复可用；补托盘与冒烟回归，GUI 359 项单测、ruff、pyright 通过。
 - [x] **T109 · 迁移遗留本机开发服务器地址回默认服务器**（2026-12-29）：旧版保存的 `http://127.0.0.1:8380` 等回环地址在 0.1.24 设置页隐藏服务器配置后无法修改，导致停掉本机服务后登录页拿不到链接并误连本机开发认证应用；启动时把 `localhost`、`127.*`、`::1`、`0.0.0.0` 等遗留地址迁回默认服务器并清除旧设备凭据，本地联调继续使用不落盘的 `GUI_SERVER_URL`；补充配置迁移与默认 store 回归，同步 GUI README；GUI 358 项单测、ruff、pyright 通过。
 - [x] **T108 · 修复本地会议状态轮询并发竞态**（2026-12-29）：`LocalMeetingPresence.poll_once()` 可同时被后台轮询线程与外部调用触发，并发 `refresh()` 会在层状态尚未合并时返回瞬态 `unknown` 并清空待复核 join，导致托管 Linux runner 上 `test_joined_waits_for_review_window` 偶发失败；为 `poll_once()` 加串行锁，保证读取、合并与待复核状态更新原子化；GUI 355 项单测、ruff/pyright 通过。
 - [x] **T107 · 修复 recorder 诊断测试并发竞态**（2026-12-29）：`test_diagnostic_mode_reports_apps_audio_stats_and_pcm_summary` 只等待 PCM 帧数更新就断言诊断事件，stderr 诊断线程可能尚未写入 `helper_audio_stats`，在托管 Linux runner 上偶发失败；改为同时等待 PCM 帧数与 `helper_audio_stats` 诊断行后再断言；recorder 88 项单测、ruff/pyright 通过。

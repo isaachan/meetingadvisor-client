@@ -173,16 +173,17 @@ class TrayIcon(QObject):
             self.menu.popup(QCursor.pos())
 
     def set_state(self, *, color, label, title='', capturing=False,
-                  can_connect=False):
+                  can_connect=False, auto_connect=False):
         tooltip = f'会参谋 · {title} · {label}' if title else f'会参谋 · {label}'
         self.tray.setToolTip(tooltip)
         if color != self._color:
             self._color = color
             self.tray.setIcon(tray_icon(color))
         self.connect_action.setVisible(not capturing)
-        self.connect_action.setEnabled(can_connect and not capturing)
+        self.connect_action.setEnabled(
+            can_connect and not capturing and not auto_connect)
         self.disconnect_action.setVisible(capturing)
-        self.disconnect_action.setEnabled(capturing)
+        self.disconnect_action.setEnabled(capturing and not auto_connect)
 
     def set_update(self, text, *, enabled=True):
         """Update the single version/state-aware update menu entry."""

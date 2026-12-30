@@ -883,11 +883,14 @@ class AppSmokeTests(unittest.TestCase):
 
     def test_auto_connection_attempts_once(self):
         config_mod.save_auto_connect(self.store, True)
+        self.window.dashboard_page.set_auto_connect(True)
         self.login_with_stored_token()
         self.controller.do_poll_sessions()
         job = self.controller.job
         self.assertIsNotNone(job)
         self.assertFalse(self.window.dashboard_page.connect_button.isVisible())
+        self.assertTrue(self.window.tray.disconnect_action.isVisible())
+        self.assertFalse(self.window.tray.disconnect_action.isEnabled())
         job.finish()
         self.controller.poll_capture_stats()
         self.controller.do_poll_sessions()
@@ -967,6 +970,8 @@ class AppSmokeTests(unittest.TestCase):
         self.assertEqual(self.controller.state, 'capturing')
         self.assertFalse(config_mod.load_state(self.store)['auto_connect'])
         self.assertTrue(self.window.dashboard_page.connect_button.isHidden())
+        self.assertTrue(self.window.tray.disconnect_action.isVisible())
+        self.assertTrue(self.window.tray.disconnect_action.isEnabled())
 
     def test_main_window_keeps_fixed_size_across_login_monitor_and_restore(self):
         self.window.show()

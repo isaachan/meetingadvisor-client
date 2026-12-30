@@ -413,4 +413,5 @@ class DashboardPage(QWidget):
             'title': self.meeting_label.text(),
             'capturing': self.capturing,
             'can_connect': can_connect,
+            'auto_connect': self.auto_connect,
         })

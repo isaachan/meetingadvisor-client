@@ -1,5 +1,5 @@
 """Compact Qt views for login, settings, and the single-session monitor."""
-from PySide6.QtCore import QRectF, Qt, Signal
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (QCheckBox, QDialog, QHBoxLayout, QLabel,
                                QPushButton, QVBoxLayout, QWidget)
@@ -199,7 +199,7 @@ class BindingConflictDialog(QDialog):
 
 
 class StatusOrb(QWidget):
-    """Grey/no session, red/disconnected, green/connected; mic slash on mute."""
+    """Two thin rings around a signal glyph, with an independent mic badge."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -220,11 +220,28 @@ class StatusOrb(QWidget):
         size = min(self.width(), self.height())
         ox = (self.width() - size) / 2
         oy = (self.height() - size) / 2
-        margin = size * 0.035
+        center = QPointF(ox + size / 2, oy + size / 2)
+        tone = QColor(self.color)
+        faint = QColor(tone)
+        faint.setAlpha(80)
+        painter.setPen(QPen(faint, 1))
+        painter.drawEllipse(center, 54, 54)
+        faint.setAlpha(22)
+        painter.setBrush(faint)
+        painter.setPen(QPen(tone, 2))
+        painter.drawEllipse(center, 43, 43)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(self.color))
-        painter.drawEllipse(QRectF(ox + margin, oy + margin,
-                                   size - 2 * margin, size - 2 * margin))
+        painter.setBrush(tone)
+        painter.drawEllipse(center, 3, 3)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        pen = QPen(tone, 2)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        painter.setPen(pen)
+        for radius in (10, 17):
+            rect = QRectF(center.x() - radius, center.y() - radius,
+                          2 * radius, 2 * radius)
+            for angle in (-45, 135):
+                painter.drawArc(rect, angle * 16, 90 * 16)
         if self.show_mic:
             scale = size / 140.0
 
@@ -271,28 +288,76 @@ class DashboardPage(QWidget):
         self.error = ''
         self._session_scoped_error = False
         self.mic_state = 'unknown'
-        self.setStyleSheet(BASE_STYLE)
+        self.setStyleSheet(BASE_STYLE + '''
+            QWidget { background: #ffffff; color: #20302c; }
+            QLabel { color: #63736d; font-size: 13px; }
+            QLabel#status { color: #20302c; font-size: 23px; font-weight: 600; }
+            QLabel#avatar { background: #edf3f0; border-radius: 12px; font-weight: 600; }
+            QWidget#footer { border-top: 1px solid #e1e9e5; }
+            QPushButton { border-color: #d8e3de; padding: 6px 14px; font-size: 13px; }
+            QPushButton#settings { border: none; color: #596d65; padding: 6px; }
+            QPushButton:hover { background: #edf5f1; }
+            QPushButton[primary="true"] { background: #218264; color: white; border: none; }
+            QPushButton[primary="true"]:hover { background: #176d52; }
+        ''')
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(4, 4, 4, 4)
-        layout.addStretch(1)
+        layout.setContentsMargins(26, 12, 26, 16)
+        layout.setSpacing(0)
+        header = QHBoxLayout()
+        self.avatar = QLabel()
+        self.avatar.setObjectName('avatar')
+        self.avatar.setFixedSize(24, 24)
+        self.identity = QLabel()
+        for field in (self.avatar, self.identity):
+            field.setTextFormat(Qt.TextFormat.PlainText)
+            header.addWidget(field)
+        self.avatar.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        header.addStretch()
+        self.settings_button = QPushButton('设置')
+        self.settings_button.setObjectName('settings')
+        header.addWidget(self.settings_button)
+        layout.addLayout(header)
+        layout.addStretch()
         self.orb = StatusOrb()
         layout.addWidget(self.orb, 0, Qt.AlignmentFlag.AlignHCenter)
-        layout.addStretch(1)
-        # Text and manual connect controls live in the tray now; keep them as
-        # hidden state holders so status copy stays available for tests.
-        self.meeting_label = QLabel('', self)
-        self.status_label = QLabel('等待飞书会话', self)
-        self.connect_button = QPushButton('连接', self)
+        layout.addSpacing(10)
+        self.status_label = QLabel()
+        self.status_label.setObjectName('status')
+        self.meeting_label = QLabel()
+        for field in (self.status_label, self.meeting_label):
+            field.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            field.setTextFormat(Qt.TextFormat.PlainText)
+            layout.addWidget(field)
+            layout.addSpacing(5)
+        layout.addStretch()
+        self.footer = QWidget()
+        self.footer.setObjectName('footer')
+        self.footer.setFixedHeight(48)
+        row = QHBoxLayout(self.footer)
+        row.setContentsMargins(0, 12, 0, 0)
+        self.detail = QLabel()
+        row.addWidget(self.detail)
+        row.addStretch()
+        self.connect_button = QPushButton()
         self.connect_button.clicked.connect(self._toggle_connection)
-        for widget in (self.meeting_label, self.status_label, self.connect_button):
-            widget.hide()
-        self._render()
+        row.addWidget(self.connect_button)
+        layout.addWidget(self.footer)
+        self.update_sessions({})
+
+    @staticmethod
+    def _set_text(field, text, width):
+        field.setAccessibleName(text)
+        field.setText(field.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, width))
 
     def set_auto_connect(self, enabled):
         self.auto_connect = enabled
         self._render()
 
     def update_sessions(self, snapshot):
+        name = str((snapshot.get('user') or {}).get('name') or '').strip()
+        self.avatar.setText(name[:1])
+        self.avatar.setVisible(bool(name))
+        self._set_text(self.identity, (name + ' · ' if name else '') + '已登录', 248)
         sessions = snapshot.get('sessions') or []
         previous_id = self.session['session_id'] if self.session else None
         self.session = sessions[0] if len(sessions) == 1 else None
@@ -374,13 +439,13 @@ class DashboardPage(QWidget):
     def _render(self):
         session = self.session
         device_failed = self.mic_state in ('no_device', 'error')
+        title = ''
         if session is None:
-            self.meeting_label.setText('')
             color, label = '#b7c0ca', '等待飞书会话'
         else:
             parts = [session.get('title') or '', session.get('meeting_no') or '']
-            self.meeting_label.setText(' · '.join(filter(None, parts)))
-            color, label = '#d8645e', '已断开'
+            title = ' · '.join(str(part) for part in parts if part)
+            color, label = '#b7c0ca', '已断开'
             if session.get('phase') == 'waiting':
                 color, label = '#b7c0ca', '等待进入目标会议'
             elif session.get('phase') == 'paused':
@@ -388,11 +453,11 @@ class DashboardPage(QWidget):
             elif session.get('phase') == 'draining':
                 label = '会话即将结束'
             elif self.capturing and device_failed:
-                label = '设备不可用'
+                color, label = '#d8645e', '设备不可用'
             elif self.capturing and self.loopback_up and self.in_meeting is False:
                 label = '等待开会'
             elif self.capturing and not self.connected:
-                label = '连接中…'
+                color, label = '#407aab', '连接中…'
             if self.connected and not device_failed:
                 color, label = '#38a976', '已上线'
         # While capture is healthy the uplinks are the source of truth: a
@@ -407,15 +472,29 @@ class DashboardPage(QWidget):
                 color, label = '#d8645e', self.error
         self.orb.set_state(color, show_mic=bool(session and self.capturing),
                            mic_state=self.mic_state)
-        self.status_label.setText(label)
+        self._set_text(self.status_label, label, 350)
+        self._set_text(self.meeting_label, title, 350)
         can_connect = bool(session and session.get('phase') == 'running' and
                            session.get('recorder_command_args'))
+        mic = {'muted': '麦克风已静音', 'open': '麦克风已开启',
+               'no_device': '麦克风不可用', 'error': '麦克风不可用'}
+        if self.capturing:
+            detail = mic.get(self.mic_state, '麦克风状态未知')
+        else:
+            detail = '自动连接已开启' if self.auto_connect else '手动连接'
+        self.detail.setText(detail)
+        show_action = not self.auto_connect and (self.capturing or can_connect)
+        self.connect_button.setVisible(show_action)
+        self.connect_button.setEnabled(show_action)
         self.connect_button.setText('断开' if self.capturing else '连接')
-        self.connect_button.setEnabled(self.capturing or can_connect)
+        if self.connect_button.property('primary') != (not self.capturing):
+            self.connect_button.setProperty('primary', not self.capturing)
+            self.connect_button.style().unpolish(self.connect_button)
+            self.connect_button.style().polish(self.connect_button)
         self.visual_state_changed.emit({
             'color': color,
             'label': label,
-            'title': self.meeting_label.text(),
+            'title': title,
             'capturing': self.capturing,
             'can_connect': can_connect,
             'auto_connect': self.auto_connect,

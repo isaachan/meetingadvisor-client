@@ -47,7 +47,7 @@ PRESENCE_TICK_INTERVAL_MS = 1_000
 UPDATE_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000
 UPDATE_CHECK_DELAY_MS = 3_000
 RELEASES_URL = 'http://meetingadvisor.nioint.com/#download'
-WINDOW_SIDE = 240
+WINDOW_WIDTH, WINDOW_HEIGHT = 432, 370
 SKIP_TASKLESS_TYPES = (Qt.WindowType.Popup, Qt.WindowType.Tool,
                        Qt.WindowType.ToolTip, Qt.WindowType.SplashScreen)
 
@@ -855,7 +855,7 @@ class MainWindow(QMainWindow):
         self.controller = controller
         self.setWindowTitle('会参谋')
         self.setWindowIcon(brand_icon())
-        self.setFixedSize(WINDOW_SIDE, WINDOW_SIDE)
+        self.setFixedSize(WINDOW_WIDTH, WINDOW_HEIGHT)
         self._hidden_to_tray = False
         self._quit_pending = False
         self._quitting = False
@@ -973,6 +973,7 @@ class MainWindow(QMainWindow):
         self.settings_page.permissions_clicked.connect(self._open_permissions)
         self.login_page.regenerate.connect(
             lambda: controller.run_async(controller.do_start_login))
+        self.dashboard_page.settings_button.clicked.connect(self._tray_settings)
         self.dashboard_page.connect_clicked.connect(self._start_capture)
         self.dashboard_page.disconnect_clicked.connect(self.controller.do_stop_capture)
         if controller.permissions is not None:
@@ -1098,13 +1099,12 @@ class MainWindow(QMainWindow):
 
     def showEvent(self, event):
         super().showEvent(event)
-        # Include native title bars/borders in the square, rather than making
-        # only the client area square and leaving a visibly taller window.
+        # Size the whole window including native decorations.
         frame = self.frameGeometry()
         client = self.geometry()
         self.setFixedSize(
-            WINDOW_SIDE - max(0, frame.width() - client.width()),
-            WINDOW_SIDE - max(0, frame.height() - client.height()))
+            WINDOW_WIDTH - max(0, frame.width() - client.width()),
+            WINDOW_HEIGHT - max(0, frame.height() - client.height()))
 
     def closeEvent(self, event):
         """Closing the main window keeps login, discovery and capture alive."""
@@ -1570,6 +1570,7 @@ class MainWindow(QMainWindow):
         if state != 'login':
             self._close_binding_conflict()
         if state == 'login':
+            self.dashboard_page.update_sessions({})
             self.stack.setCurrentWidget(self.login_page)
         else:
             self.stack.setCurrentWidget(self.dashboard_page)

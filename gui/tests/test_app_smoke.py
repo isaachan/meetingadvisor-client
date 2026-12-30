@@ -23,7 +23,7 @@ from gui.api import ApiError, NetworkError
 from gui.diagnostics import DiagnosticsManager
 
 if PYSIDE_READY:
-    from gui.app import WINDOW_SIDE, Controller, MainWindow
+    from gui.app import WINDOW_HEIGHT, WINDOW_WIDTH, Controller, MainWindow
     from gui.ui.pages import DashboardPage, LoginPage, StatusOrb
 
 
@@ -681,12 +681,28 @@ class AppSmokeTests(unittest.TestCase):
         page = self.window.dashboard_page
         self.assertEqual(page.session['session_id'], 's-1')
         self.assertEqual(page.status_label.text(), '已断开')
-        self.assertTrue(page.connect_button.isVisibleTo(page) if page.isVisible()
-                        else not page.auto_connect)
+        self.assertTrue(page.connect_button.isVisibleTo(page))
+        self.assertIn('Kai Han', page.identity.text())
+        self.assertEqual(page.meeting_label.text(), '周会 · 111')
         seen = []
         page.connect_clicked.connect(seen.append)
-        page._toggle_connection()
+        page.connect_button.click()
         self.assertEqual(seen[0]['session_id'], 's-1')
+
+    def test_halo_long_meeting_title_and_settings(self):
+        self.login_with_stored_token()
+        self.window.show()
+        page = self.window.dashboard_page
+        title = '<b>周会</b>' * 70
+        self.client.sessions_payload['sessions'][0]['title'] = title
+        self.controller.do_poll_sessions()
+        self.app.processEvents()
+        self.assertIn(title, self.window.tray.tray.toolTip())
+        self.assertIn('…', page.meeting_label.text())
+        self.assertTrue(page.rect().contains(page.footer.geometry()))
+        self.assertTrue(page.rect().contains(page.meeting_label.geometry()))
+        page.settings_button.click()
+        self.assertTrue(self.window.settings_dialog.isVisible())
 
     def test_manual_capture_forces_mic_and_green_follows_loopback(self):
         self.login_with_stored_token()
@@ -730,7 +746,7 @@ class AppSmokeTests(unittest.TestCase):
         job.mic_state = 'open'
         job.loopback_connected = False
         self.controller.poll_capture_stats()
-        self.assertEqual(page.orb.color, '#d8645e')
+        self.assertEqual(page.orb.color, '#407aab')
         self.assertEqual(page.status_label.text(), '连接中…')
         job.finish()
         self.controller.poll_capture_stats()
@@ -746,7 +762,7 @@ class AppSmokeTests(unittest.TestCase):
         # process) but no meeting window exists yet: not green.
         job.in_meeting = False
         self.controller.poll_capture_stats()
-        self.assertEqual(page.orb.color, '#d8645e')
+        self.assertEqual(page.orb.color, '#b7c0ca')
         self.assertEqual(page.status_label.text(), '等待开会')
         self.assertFalse(page.connected)
         # Entering a Feishu meeting flips the orb green.
@@ -758,7 +774,7 @@ class AppSmokeTests(unittest.TestCase):
         # Losing the meeting window reddens it again even while still uploading.
         job.in_meeting = False
         self.controller.poll_capture_stats()
-        self.assertEqual(page.orb.color, '#d8645e')
+        self.assertEqual(page.orb.color, '#b7c0ca')
         self.assertEqual(page.status_label.text(), '等待开会')
         job.finish()
 
@@ -791,14 +807,14 @@ class AppSmokeTests(unittest.TestCase):
                                                     'source': source}}}})
                 self.assertEqual(page.orb.color, '#38a976')
                 self.assertEqual(page.status_label.text(), '已上线')
-        # A real "no meeting window" reading still reddens the orb (T30).
+        # A real "no meeting window" reading still prevents a green halo (T30).
         page.update_stats({
             'state': 'running', 'session_id': session['session_id'],
             'sources': {'loopback': {'connected': True},
                         'mic': {'capture': {'state': 'unknown',
                                             'in_meeting': False,
                                             'source': 'none'}}}})
-        self.assertEqual(page.orb.color, '#d8645e')
+        self.assertEqual(page.orb.color, '#b7c0ca')
         self.assertEqual(page.status_label.text(), '等待开会')
 
     def test_offline_poll_failure_does_not_redden_working_capture(self):
@@ -969,7 +985,7 @@ class AppSmokeTests(unittest.TestCase):
         self.window.settings_page._emit_saved()
         self.assertEqual(self.controller.state, 'capturing')
         self.assertFalse(config_mod.load_state(self.store)['auto_connect'])
-        self.assertTrue(self.window.dashboard_page.connect_button.isHidden())
+        self.assertFalse(self.window.dashboard_page.connect_button.isHidden())
         self.assertTrue(self.window.tray.disconnect_action.isVisible())
         self.assertTrue(self.window.tray.disconnect_action.isEnabled())
 
@@ -977,8 +993,8 @@ class AppSmokeTests(unittest.TestCase):
         self.window.show()
         initial_size = self.window.size()
         frame = self.window.frameGeometry()
-        self.assertEqual(frame.width(), WINDOW_SIDE)
-        self.assertEqual(frame.height(), WINDOW_SIDE)
+        self.assertEqual(frame.width(), WINDOW_WIDTH)
+        self.assertEqual(frame.height(), WINDOW_HEIGHT)
         self.assertEqual(self.window.windowTitle(), '会参谋')
         self.controller.do_boot()
         self.assertEqual(self.window.size(), initial_size)
@@ -995,8 +1011,8 @@ class AppSmokeTests(unittest.TestCase):
         self.assertEqual(self.window.size(), initial_size)
         page = self.window.dashboard_page
         self.assertTrue(page.orb.isVisible())
-        self.assertTrue(page.status_label.isHidden())
-        self.assertTrue(page.connect_button.isHidden())
+        self.assertTrue(page.status_label.isVisible())
+        self.assertTrue(page.connect_button.isVisible())
         self.controller.do_logout()
         self.assertEqual(self.controller.state, 'login')
         self.assertEqual(self.window.size(), initial_size)

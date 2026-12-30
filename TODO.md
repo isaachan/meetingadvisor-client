@@ -1,5 +1,8 @@
 # 待办
 
+- [ ] **T114 · 自动连接时停止本次连接、手动重新连接**：见[计划](docs/plans/2026-12-30-halo.md#t114)。
+- [x] **T113 · 细线光环主窗口与状态交互**：见[计划](docs/plans/2026-12-30-halo.md#t113)。
+
 - [x] **T112 · 修复跨仓 e2e 对齐服务端 v2.29**（2026-12-30）：服务端 T74 落地后跨仓 e2e 失败——GUI e2e 仍无参调用 `login_start()` 且依赖已移除的手动建会接口，mic 续传测试未注册绑定设备/presence 且会话无 `vc_meeting_id` 被 ingest 门禁拒绝；更新 GUI e2e 走 `device_name` 登录、Jira 缺失提示与自动上线/presence 流程，mic 续传测试补充设备绑定、presence 与 `vc_meeting_id`；针对服务端 `59e1fa4` 跨仓 e2e 2 项通过，GUI/recorder ruff、pyright 通过。
 - [x] **T111 · 将「系统权限…」入口移入设置窗口**（2026-12-30）：托盘菜单不再插入「系统权限…」动作，改为在设置页（仅标准 macOS 具备权限检查时）显示「系统权限…」按钮，点击仍打开权限引导窗口；同步权限流程回归、GUI/README/DESIGN 文案，GUI 359 项单测、ruff、pyright 通过。
 - [x] **T110 · 自动连接开启时禁用托盘连接/断开项**（2026-12-30）：客户端托盘菜单 `set_state()` 只按 `capturing` 切换连接/断开，丢失旧主页按钮 `setVisible(not self.auto_connect)` 的自动模式限制，导致勾选「发现会话后自动连接」并自动上线后仍可点击「断开」；现在 `DashboardPage` 将 `auto_connect` 传入托盘状态，自动连接开启时「连接」「断开」均保持可见但禁用，关闭自动连接后恢复可用；补托盘与冒烟回归，GUI 359 项单测、ruff、pyright 通过。

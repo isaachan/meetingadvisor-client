@@ -124,6 +124,33 @@ def _could_be_prefix(text, segments):
     return True
 
 
+def _prefix_stage(text, segments):
+    """Whether ``text`` is still inside the shared log header or already in a
+    meeting-event prefix."""
+    pos = 0
+    for kind, spec in segments:
+        if kind == 'alt':
+            return 'event_prefix' if pos < len(text) else 'common_header'
+        chunk = text[pos:]
+        if not chunk:
+            return 'common_header'
+        if kind == 'lit':
+            size = min(len(chunk), len(spec))
+            pos += size
+            if size < len(spec):
+                return 'common_header'
+        elif kind == 'dig':
+            size = 0
+            while size < len(chunk) and chunk[size] in _DIGITS:
+                size += 1
+            if size == len(chunk):
+                return 'common_header'
+            pos += size
+        elif kind == 'word':
+            pos += 1
+    return 'event_prefix' if pos < len(text) else 'common_header'
+
+
 def _result(state, reason, meeting_id=None, detail=None):
     return {'state': state, 'meeting_id': meeting_id, 'reason': reason,
             'detail': detail}
@@ -165,6 +192,9 @@ class _LineTail:
         if _could_be_prefix(self.leftover[12:], self.prefixes):
             return 'suspect'
         return 'ordinary'
+
+    def suspect_stage(self):
+        return _prefix_stage(self.leftover[12:], self.prefixes)
 
 
 class _RtcLayer:
@@ -259,12 +289,54 @@ def parse_rtc_line(line, day):
     return _RtcEvent(at, joined, (room, uid, sid.group(1))), None
 
 
+def _classify_rtc_line(line):
+    if not line:
+        return 'ordinary'
+    body = line[12:]
+    if body.startswith(b'[RTCRoom][I][') or b'](rtc_room.cc:' in body:
+        if b': LeaveRoom: ' in line:
+            return 'leave'
+        if b': OnSignalingJoinRoomAck: ' in line:
+            return 'other_meeting'
+    return 'ordinary'
+
+
+def _classify_falcon_line(line):
+    if not line:
+        return 'ordinary'
+    body = line[12:]
+    match = FALCON_PREFIX.match(line)
+    if match:
+        detail = match.group(2)
+    elif b'[BYTEVIEW-BYTERTC]: ' in body:
+        detail = body.split(b'[BYTEVIEW-BYTERTC]: ', 1)[1]
+    else:
+        return 'ordinary'
+    if detail.startswith(FALCON_LEAVE_MARKERS):
+        return 'leave'
+    if (FALCON_JOIN.match(detail) or FALCON_SUCCESS.match(detail)
+            or detail.startswith(FALCON_STATE_CHANGE)
+            or detail.startswith(FALCON_UNRESOLVED_PREFIXES)):
+        return 'other_meeting'
+    return 'ordinary'
+
+
 class ByteViewLogWatcher:
     """Incrementally reads both ByteView layers for today and the prior day."""
 
-    def __init__(self, log_root, *, day_provider=date.today):
+    TAIL_GRACE = 0.05
+    TAIL_STEP = 0.01
+    TAIL_ATTEMPTS = 64
+
+    def __init__(self, log_root, *, day_provider=date.today,
+                 tail_grace=TAIL_GRACE, tail_step=TAIL_STEP,
+                 sleep=time.sleep, clock=time.monotonic):
         self.log_root = Path(log_root) if log_root is not None else None
         self.day_provider = day_provider
+        self.tail_grace = tail_grace
+        self.tail_step = tail_step
+        self._sleep = sleep
+        self._clock = clock
         self.reset()
 
     def reset(self):
@@ -272,6 +344,7 @@ class ByteViewLogWatcher:
         self._falcon = _FalconLayer()
         self._sdk_tails = {}
         self._falcon_tails = {}
+        self._suspects = {}
         self._gap = False
         self._detail = None
         self._tails: dict[str, str | None] = {'rtc': None, 'falcon': None}
@@ -324,43 +397,136 @@ class ByteViewLogWatcher:
         self._detail = detail or (issues[0] if issues else None)
         return self._combine()
 
-    def _read_new_lines(self, sdk_files, falcon_files):
-        """Consume new complete lines; return this round's gap codes."""
-        issues = []
-        sdk_events = []
-        kinds = {'rtc': [], 'falcon': []}
-        for path in sdk_files:
-            tail = self._sdk_tails.setdefault(
-                path, _LineTail(path, 'rtc', RTC_EVENT_PREFIX))
-            day = _file_date(path)
-            for line in tail.read_complete_lines():
+    def _apply_lines(self, layer, lines, day, issues, rtc_events):
+        if layer == 'rtc':
+            for line in lines:
                 event, issue = parse_rtc_line(line + b'\n', day) if day else (None, 'bad_name')
                 if issue and issue != 'unkeyed_leave':
                     issues.append(f'rtc_{issue}')
                 if event is not None:
-                    sdk_events.append(event)
-            kinds['rtc'].append(tail.tail_kind())
-        for event in sorted(sdk_events, key=lambda item: item.at):
-            self._rtc.apply(event)
+                    rtc_events.append(event)
+            return
+        if day is None:
+            return
+        for line in lines:
+            at = _event_time(day, line[:12])
+            if at is not None:
+                self._falcon.consume(line, at)
 
+    def _flush_rtc(self, rtc_events):
+        for event in sorted(rtc_events, key=lambda item: item.at):
+            self._rtc.apply(event)
+        rtc_events.clear()
+
+    def _begin_suspect(self, path, layer, tail):
+        if path in self._suspects:
+            self._suspects[path]['first_line'] = None
+            self._suspects[path]['failed'] = False
+            return
+        seq = next_event_seq()
+        self._suspects[path] = {'seq': seq, 'started': self._clock(),
+                                'layer': layer, 'first_line': None,
+                                'unresolved_logged': False}
+        LOG.info('local presence tail_suspect seq=%d layer=%s stage=%s',
+                 seq, layer, tail.suspect_stage())
+
+    def _finish_suspect(self, path, layer, tail):
+        info = self._suspects[path]
+        kind = tail.tail_kind()
+        if kind == 'suspect' or info.get('failed'):
+            if not info['unresolved_logged']:
+                info['unresolved_logged'] = True
+                elapsed = max(0.0, self._clock() - info['started'])
+                LOG.info('local presence tail_resolved seq=%d tail_seq=%d layer=%s '
+                         'outcome=unresolved fill_ms=%d review_reset=%s',
+                         next_event_seq(), info['seq'], layer,
+                         _ms(elapsed) or 0, True)
+            return f'{layer}_suspect_tail'
+        self._suspects.pop(path)
+        if info['first_line'] is not None:
+            line = info['first_line']
+        else:
+            line = tail.leftover
+        outcome = (_classify_rtc_line(line) if layer == 'rtc'
+                   else _classify_falcon_line(line))
+        elapsed = max(0.0, self._clock() - info['started'])
+        LOG.info('local presence tail_resolved seq=%d tail_seq=%d layer=%s '
+                 'outcome=%s fill_ms=%d review_reset=%s', next_event_seq(),
+                 info['seq'], layer, outcome, _ms(elapsed) or 0,
+                 outcome != 'ordinary')
+        return None
+
+    def _read_new_lines(self, sdk_files, falcon_files):
+        """Consume new complete lines; return this round's gap codes."""
+        issues = []
+        rtc_events = []
+        tails = []
+        for path in sdk_files:
+            tail = self._sdk_tails.setdefault(
+                path, _LineTail(path, 'rtc', RTC_EVENT_PREFIX))
+            tails.append(('rtc', path, tail, _file_date(path)))
         for path in sorted(falcon_files, key=lambda item: _file_date(item) or date.min):
             tail = self._falcon_tails.setdefault(
                 path, _LineTail(path, 'falcon', FALCON_EVENT_PREFIX))
-            day = _file_date(path)
-            for line in tail.read_complete_lines():
-                if day is not None:
-                    at = _event_time(day, line[:12])
-                    if at is not None:
-                        self._falcon.consume(line, at)
-            kinds['falcon'].append(tail.tail_kind())
-        for layer, seen in kinds.items():
-            if 'suspect' in seen:
+            tails.append(('falcon', path, tail, _file_date(path)))
+        for layer, path, tail, day in tails:
+            lines = tail.read_complete_lines()
+            if lines and path in self._suspects:
+                info = self._suspects[path]
+                if info['first_line'] is None:
+                    info['first_line'] = lines[0]
+            self._apply_lines(layer, lines, day, issues, rtc_events)
+        self._flush_rtc(rtc_events)
+
+        for layer, path, tail, day in tails:
+            if tail.tail_kind() == 'suspect':
+                self._begin_suspect(path, layer, tail)
+
+        attempts = 0
+        while True:
+            pending = [item for item in tails if item[2].tail_kind() == 'suspect'
+                       and not self._suspects[item[1]].get('failed')]
+            if not pending or attempts >= self.TAIL_ATTEMPTS:
+                break
+            deadline = min(self._suspects[path]['started']
+                           for _layer, path, _tail, _day in pending) + self.tail_grace
+            remaining = deadline - self._clock()
+            if remaining <= 0:
+                break
+            self._sleep(min(self.tail_step, remaining))
+            attempts += 1
+            for layer, path, tail, day in pending:
+                try:
+                    lines = tail.read_complete_lines()
+                except OSError:
+                    self._suspects[path]['failed'] = True
+                    continue
+                if lines and path in self._suspects:
+                    info = self._suspects[path]
+                    if info['first_line'] is None:
+                        info['first_line'] = lines[0]
+                self._apply_lines(layer, lines, day, issues, rtc_events)
+            self._flush_rtc(rtc_events)
+
+        unresolved = set()
+        for layer, path, tail, day in tails:
+            if path in self._suspects:
+                issue = self._finish_suspect(path, layer, tail)
+                if issue:
+                    unresolved.add(issue)
+        for layer in ('rtc', 'falcon'):
+            seen = [tail.tail_kind() for kind, _path, tail, _day in tails
+                    if kind == layer]
+            if f'{layer}_suspect_tail' in unresolved:
                 self._tails[layer] = 'suspect'
-                issues.append(f'{layer}_suspect_tail')
+            elif 'suspect' in seen:
+                self._tails[layer] = 'suspect'
+                unresolved.add(f'{layer}_suspect_tail')
             elif 'ordinary' in seen:
                 self._tails[layer] = 'ordinary'
             else:
                 self._tails[layer] = None
+        issues.extend(sorted(unresolved))
         return issues
 
     def _combine(self):

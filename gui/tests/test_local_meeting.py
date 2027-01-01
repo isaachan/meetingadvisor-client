@@ -274,6 +274,28 @@ class PartialTailTests(LogFixtureTestCase):
         return {'state': 'unknown', 'meeting_id': None, 'reason': 'log_gap',
                 'detail': detail}
 
+    def scripted_watcher(self):
+        clock = {'now': 0.0}
+        pending = []
+
+        def sleep(delay):
+            clock['now'] += delay
+            if pending:
+                pending.pop(0)()
+
+        watcher = ByteViewLogWatcher(
+            self.fx.root, day_provider=lambda: DAY, tail_grace=0.05,
+            tail_step=0.01, clock=lambda: clock['now'], sleep=sleep)
+        return watcher, clock, pending
+
+    def joined_scripted(self):
+        self.fx.sdk('103000', [sdk_join('10:30:40.000')])
+        self.fx.falcon_lines([falcon_join('10:30:40.100'),
+                              falcon_success('10:30:40.200')])
+        watcher, clock, pending = self.scripted_watcher()
+        self.assertEqual(watcher.refresh(), JOINED)
+        return watcher, clock, pending
+
     def test_every_prefix_of_a_meeting_line_stays_suspect(self):
         rtc_lines = [sdk_join('10:30:40.000'), sdk_leave('10:41:00.000'),
                      sdk_unkeyed_leave('10:41:00.000')]
@@ -466,6 +488,144 @@ class PartialTailTests(LogFixtureTestCase):
         self.fx.falcon_lines([falcon_leave('00:05:00.200')], append=True)
         self.assertEqual(watcher.refresh()['state'], 'left')
 
+    def test_common_header_completed_as_ordinary_in_same_round(self):
+        watcher, clock, pending = self.joined_scripted()
+        line = falcon_stat('10:31:00.000', 5)
+        header = line[:len(b'10:31:00.000 - 123 - I - [BYTEVIEW-BYTERTC]: ')]
+        append(self.fx.falcon, header)
+        pending.append(lambda: append(self.fx.falcon, line[len(header):] + b'\n'))
+        with self.assertLogs('gui.local_meeting', level='INFO') as captured:
+            self.assertEqual(watcher.refresh(), JOINED)
+        events = parse_events(captured.records, 2)
+        self.assertEqual([event for event, _ in events],
+                         ['tail_suspect', 'tail_resolved'])
+        self.assertEqual((events[0][1]['layer'], events[0][1]['stage']),
+                         ('falcon', 'common_header'))
+        self.assertEqual((events[1][1]['outcome'], events[1][1]['review_reset'],
+                          events[1][1]['fill_ms']), ('ordinary', 'False', '10'))
+        self.assertEqual(events[0][1]['seq'], events[1][1]['tail_seq'])
+        self.assertEqual(watcher._falcon_tails[self.fx.falcon].leftover, b'')
+
+    def test_event_prefix_completed_as_leave_in_same_round(self):
+        watcher, clock, pending = self.joined_scripted()
+        append(self.sdk, sdk_leave('10:41:00.000') + b'\n')
+        leave = falcon_leave('10:41:00.300')
+        split = len(b'10:41:00.300 - 123 - I - [BYTEVIEW-BYTERTC]: join-work-flow:lea')
+        append(self.fx.falcon, leave[:split])
+        pending.append(lambda: append(self.fx.falcon, leave[split:] + b'\n'))
+        with self.assertLogs('gui.local_meeting', level='INFO') as captured:
+            state = watcher.refresh()
+        self.assertEqual(state, {'state': 'left', 'meeting_id': None,
+                                 'reason': 'left', 'detail': None})
+        events = parse_events(captured.records, 2)
+        self.assertEqual((events[0][1]['stage'], events[0][1]['layer']),
+                         ('event_prefix', 'falcon'))
+        self.assertEqual((events[1][1]['outcome'], events[1][1]['review_reset']),
+                         ('leave', 'True'))
+
+    def test_rtc_leave_prefix_completed_in_same_round(self):
+        watcher, clock, pending = self.joined_scripted()
+        append(self.fx.falcon, falcon_leave('10:41:00.300') + b'\n')
+        leave = sdk_leave('10:41:00.000')
+        split = len(b'10:41:00.000[RTCRoom][I][123](rtc_room.cc:45): Lea')
+        append(self.sdk, leave[:split])
+        pending.append(lambda: append(self.sdk, leave[split:] + b'\n'))
+        with self.assertLogs('gui.local_meeting', level='INFO') as captured:
+            state = watcher.refresh()
+        self.assertEqual(state, {'state': 'left', 'meeting_id': None,
+                                 'reason': 'left', 'detail': None})
+        events = parse_events(captured.records, 2)
+        self.assertEqual((events[0][1]['layer'], events[0][1]['stage']),
+                         ('rtc', 'event_prefix'))
+        self.assertEqual((events[1][1]['outcome'], events[1][1]['review_reset']),
+                         ('leave', 'True'))
+
+    def test_other_meeting_event_completion_stays_conservative(self):
+        watcher, clock, pending = self.joined_scripted()
+        line = falcon_join('10:50:00.100', room=ROOM2)
+        split = line.index(b'ro')
+        append(self.fx.falcon, line[:split])
+        pending.append(lambda: append(self.fx.falcon, line[split:] + b'\n'))
+        with self.assertLogs('gui.local_meeting', level='INFO') as captured:
+            state = watcher.refresh()
+        self.assertEqual((state['state'], state['reason']), ('unknown', 'layer_mismatch'))
+        events = parse_events(captured.records, 2)
+        self.assertEqual((events[0][1]['stage'], events[1][1]['outcome'],
+                          events[1][1]['review_reset']),
+                         ('event_prefix', 'other_meeting', 'True'))
+
+    def test_unresolved_suspect_logs_once_and_recovers_later(self):
+        watcher, clock, pending = self.joined_scripted()
+        leave = falcon_leave('10:41:00.300')
+        append(self.fx.falcon, leave[:-4])
+        with self.assertLogs('gui.local_meeting', level='INFO') as captured:
+            self.assertEqual(watcher.refresh(), self.gap('falcon_suspect_tail'))
+            self.assertEqual(watcher.refresh(), self.gap('falcon_suspect_tail'))
+        events = parse_events(captured.records, 2)
+        self.assertEqual([event for event, _ in events],
+                         ['tail_suspect', 'tail_resolved'])
+        self.assertEqual((events[0][1]['stage'], events[1][1]['outcome'],
+                          events[1][1]['review_reset']),
+                         ('event_prefix', 'unresolved', 'True'))
+        self.assertEqual(events[0][1]['seq'], events[1][1]['tail_seq'])
+        with self.assertLogs('gui.local_meeting', level='INFO') as captured:
+            append(self.fx.falcon, leave[-4:] + b'\n')
+            self.assertEqual(watcher.refresh()['state'], 'unknown')
+        events = parse_events(captured.records, 2)
+        self.assertEqual([(event, fields.get('outcome')) for event, fields in events],
+                         [('tail_resolved', 'leave')])
+
+    def test_truncation_and_read_failure_during_reread_stay_conservative(self):
+        watcher, clock, pending = self.joined_scripted()
+        leave = falcon_leave('10:41:00.300')
+        append(self.fx.falcon, leave[:-4])
+
+        def truncate():
+            self.fx.falcon.write_bytes(b'')
+
+        pending.append(truncate)
+        self.assertEqual(watcher.refresh(), self.gap('falcon_truncated'))
+
+        watcher, clock, pending = self.joined_scripted()
+        append(self.fx.falcon, leave[:-4])
+
+        def unreadable():
+            self.fx.falcon.unlink()
+
+        pending.append(unreadable)
+        self.assertEqual(watcher.refresh(), self.gap('falcon_suspect_tail'))
+        self.assertEqual(watcher.refresh(), self.gap('falcon_file_gone'))
+
+    def test_suspect_tail_completion_with_following_leave_stops(self):
+        watcher, clock, pending = self.joined_scripted()
+        append(self.sdk, sdk_leave('10:41:00.000') + b'\n')
+        stat = falcon_stat('10:41:00.000')
+        header = stat[:len(b'10:41:00.000 - 123 - I - [BYTEVIEW-BYTERTC]: ')]
+        append(self.fx.falcon, header)
+
+        def finish():
+            append(self.fx.falcon, stat[len(header):] + b'\n' +
+                   falcon_leave('10:41:00.300') + b'\n')
+
+        pending.append(finish)
+        self.assertEqual(watcher.refresh(), {'state': 'left', 'meeting_id': None,
+                                             'reason': 'left', 'detail': None})
+
+    def test_same_day_rotation_while_tail_suspect(self):
+        watcher, clock, pending = self.joined_scripted()
+        stat = sdk_stat('10:40:00.000')
+        header = stat[:len(b'10:40:00.000[RTCRoom][I][123](rtc_room.cc:45): ')]
+        append(self.sdk, header)
+
+        def rotate():
+            append(self.sdk, stat[len(header):] + b'\n')
+            next_sdk = self.fx.sdk_dir / f'{DAY}_104000_rtclog.log'
+            next_sdk.write_bytes(sdk_stat('10:41:00.000') + b'\n')
+
+        pending.append(rotate)
+        self.assertEqual(watcher.refresh(), JOINED)
+        self.assertEqual(watcher._sdk_tails[self.sdk].leftover, b'')
+
 
 class PresenceReviewTests(unittest.TestCase):
     def setUp(self):
@@ -546,6 +706,68 @@ class PresenceReviewTests(unittest.TestCase):
         self.assertEqual([item['state'] for item in self.changes],
                          ['joined', 'unknown', 'unknown', 'left'])
 
+    def test_ordinary_split_lines_during_review_keep_original_deadline(self):
+        self.joined_logs()
+        clock = {'now': 0.0}
+        pending = []
+
+        def sleep(delay):
+            clock['now'] += delay
+            if pending:
+                pending.pop(0)()
+
+        watcher = ByteViewLogWatcher(
+            self.fx.root, day_provider=lambda: DAY, tail_grace=0.05,
+            tail_step=0.01, clock=lambda: clock['now'], sleep=sleep)
+        presence = LocalMeetingPresence(
+            day_provider=lambda: DAY, clock=lambda: self.now,
+            review_seconds=3.0, on_change=self.changes.append,
+            watcher_factory=lambda: watcher)
+        presence.poll_once()
+        headers = []
+        for index in range(3):
+            line = falcon_stat(f'10:31:0{index}.000', index)
+            header = line[:len(b'10:31:00.000 - 123 - I - [BYTEVIEW-BYTERTC]: ')]
+            self.now += 0.5
+            append(self.fx.falcon, header)
+            pending.append(
+                lambda rest=line[len(header):]: append(self.fx.falcon, rest + b'\n'))
+            self.assertEqual(presence.poll_once()['state'], 'unknown')
+            headers.append(header)
+        self.now += 1.5
+        self.assertEqual(presence.poll_once(), JOINED)
+        self.assertEqual([item['state'] for item in self.changes], ['joined'])
+
+    def test_unresolved_tail_resets_review_and_needs_full_review_again(self):
+        self.joined_logs()
+        clock = {'now': 0.0}
+        watcher = ByteViewLogWatcher(
+            self.fx.root, day_provider=lambda: DAY, tail_grace=0.0,
+            clock=lambda: clock['now'], sleep=lambda _delay: None)
+        presence = LocalMeetingPresence(
+            day_provider=lambda: DAY, clock=lambda: self.now,
+            review_seconds=3.0, on_change=self.changes.append,
+            watcher_factory=lambda: watcher)
+        self.now += 1.0
+        presence.poll_once()
+        self.assertEqual(presence.snapshot()['state'], 'unknown')
+        line = falcon_stat('10:31:00.000')
+        header = line[:len(b'10:31:00.000 - 123 - I - [BYTEVIEW-BYTERTC]: ')]
+        append(self.fx.falcon, header)
+        state = presence.poll_once()
+        self.assertEqual((state['state'], state['reason'], state['detail']),
+                         ('unknown', 'log_gap', 'falcon_suspect_tail'))
+        append(self.fx.falcon, line[len(header):] + b'\n')
+        self.now += 1.0
+        self.assertEqual(presence.poll_once()['state'], 'unknown')
+        self.now += 1.9
+        self.assertEqual(presence.poll_once()['state'], 'unknown')
+        self.now += 1.1
+        self.assertEqual(presence.poll_once()['state'], 'joined')
+        self.assertEqual(presence.snapshot(), JOINED)
+        self.assertEqual([item['state'] for item in self.changes],
+                         ['unknown', 'joined'])
+
     def test_watcher_factory_injection(self):
         class Watcher:
             calls = 0
@@ -625,8 +847,9 @@ class PresenceDiagnosticsTests(unittest.TestCase):
             self.presence.poll_once()
         events = parse_events(captured.records, 2)
         self.assertEqual([event for event, _ in events],
-                         ['review_started', 'changed', 'changed', 'changed', 'changed',
-                          'changed', 'review_started', 'changed'])
+                         ['review_started', 'changed', 'tail_suspect', 'tail_resolved',
+                          'changed', 'tail_resolved', 'changed', 'changed', 'changed',
+                          'review_started', 'changed'])
         changed = [fields for event, fields in events if event == 'changed']
         self.assertEqual([fields['state'] for fields in changed], [
             'joined/joined', 'unknown/log_gap', 'left/left', 'unknown/log_gap',
@@ -664,11 +887,12 @@ class PresenceDiagnosticsTests(unittest.TestCase):
             self.presence.poll_once()
         events = parse_events(captured.records, 2)
         self.assertEqual([event for event, _ in events],
-                         ['review_started', 'review_cancelled', 'changed'])
-        self.assertEqual((events[1][1]['candidate'], events[1][1]['review_age_ms']),
+                         ['review_started', 'tail_suspect', 'tail_resolved',
+                          'review_cancelled', 'changed'])
+        self.assertEqual((events[3][1]['candidate'], events[3][1]['review_age_ms']),
                          ('joined', '2000'))
-        self.assertEqual((events[2][1]['state'], events[2][1]['detail'],
-                          events[2][1]['falcon_tail']),
+        self.assertEqual((events[4][1]['state'], events[4][1]['detail'],
+                          events[4][1]['falcon_tail']),
                          ('unknown/log_gap', 'rtc_suspect_tail', 'None'))
         self.assertEqual(self.changes, [{
             'state': 'unknown', 'meeting_id': None, 'reason': 'log_gap',

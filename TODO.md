@@ -1,6 +1,6 @@
 # 待办
 
-- [ ] **T123 · P1 修复 FALCON 日志公共头尾行误判导致停采与复核重置**（presence）：见[尾行复核与验收](docs/plans/2026-12-31-falcon-tail-review.md)。
+- [x] **T123 · P1 修复 FALCON 日志公共头尾行误判导致停采与复核重置**（presence）：见[尾行复核与验收](docs/plans/2026-12-31-falcon-tail-review.md)。`ByteViewLogWatcher` 对疑似尾行在同一轮内做有界补读（默认 50ms/10ms 步进，可注入时钟与 sleep），从未消费偏移继续读取并处理全部新增完整事件，不重复消费、不阻塞下一轮心跳；补读排除会议状态变化且两层证据一致时保留原判定与进行中的 3 秒复核，明确离会立即停采，仍疑义/截断/文件消失/读失败维持保守 unknown；新增脱敏 INFO 日志 `tail_suspect`（layer、stage=common_header/event_prefix）与 `tail_resolved`（tail_seq 关联、outcome=ordinary/leave/other_meeting/unresolved、fill_ms、review_reset），未解决只记一次、补齐后追加最终结果。新增 9 项回归覆盖同轮补齐普通行/离会/其他会议事件、复核内三次分段普通行保持原截止时间、未解决重置复核需重新满 3 秒、补齐后紧跟离会、轮转、截断与文件消失/读失败；GUI 398 项单测、ruff、对应文件 pyright 通过。Windows 真机长会验收待完成。
 - [ ] **T122 · P1 修复单路收到会话暂停后双路上行无法一起恢复的问题**（GUI / recorder）：见[现场时序、建议方案与验收](docs/plans/2026-12-31-dual-uplink-lifecycle.md)。
 
 - [x] **T118 · 记录本机 presence 判定、停采与上报时序**（2026-12-30）：见[诊断与验收](docs/plans/2026-12-30-presence-mic.md#t118)。新增进程级 `event_seq` 序号；`LocalMeetingPresence` 在 `changed`（prev/since_ms/detail/各层尾行类型/活动周期数/poll_ms）、`review_started`/`review_cancelled`（仅候选尚未发布时记，稳态不重复）记 INFO，普通尾行仅在 DEBUG 且变化时记一次；轮询 `OSError` 只记异常类型与 errno（不记路径），按类型去重并发布 `detail=read_error`；`PresenceReporter` 确认变化记 INFO、心跳仅 DEBUG、失败按 code/status/failures/退避记录且不记异常文本、会议号或 token；控制器门禁停采按 `cause=local_state/unconfirmed/no_session` 区分本机状态、确认过期与无会话并带确认状态/时长，每个 job 只记一次。新增 10 项日志验收：凭脱敏日志重建半行→截断→离会→恢复的先后顺序、区分未发布候选与已发布、稳态与普通尾行不重复打 INFO、日志不含房间号/UID/路径/原文。GUI 388 项、Monterey 43 项、recorder 88 项单测，ruff/pyright 通过。Windows 真机验收待完成。

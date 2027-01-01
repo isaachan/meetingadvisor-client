@@ -1,5 +1,6 @@
 # 待办
 
+- [ ] **T124 · P1 用 ByteView RTC 日志主判 macOS 麦克风静音状态并修复 helper 生命周期**（recorder/presence）：见[方案与验收](docs/plans/2027-01-01-macos-mute-rtc-log.md)。以本机 `rtc-sdk` 日志 `SetInputMuted`/编码器 `mute_` 为主证据，UI 图标/AX 仅兜底与交叉校验，区分离屏与辅助浮窗，`macos_mute` helper 异常退出自动重启。
 - [x] **T123 · P1 修复 FALCON 日志公共头尾行误判导致停采与复核重置**（presence）：见[尾行复核与验收](docs/plans/2026-12-31-falcon-tail-review.md)。`ByteViewLogWatcher` 对疑似尾行在同一轮内做有界补读（默认 50ms/10ms 步进，可注入时钟与 sleep），从未消费偏移继续读取并处理全部新增完整事件，不重复消费、不阻塞下一轮心跳；补读排除会议状态变化且两层证据一致时保留原判定与进行中的 3 秒复核，明确离会立即停采，仍疑义/截断/文件消失/读失败维持保守 unknown；新增脱敏 INFO 日志 `tail_suspect`（layer、stage=common_header/event_prefix）与 `tail_resolved`（tail_seq 关联、outcome=ordinary/leave/other_meeting/unresolved、fill_ms、review_reset），未解决只记一次、补齐后追加最终结果。新增 9 项回归覆盖同轮补齐普通行/离会/其他会议事件、复核内三次分段普通行保持原截止时间、未解决重置复核需重新满 3 秒、补齐后紧跟离会、轮转、截断与文件消失/读失败；GUI 398 项单测、ruff、对应文件 pyright 通过。Windows 真机长会验收待完成。
 - [ ] **T122 · P1 修复单路收到会话暂停后双路上行无法一起恢复的问题**（GUI / recorder）：见[现场时序、建议方案与验收](docs/plans/2026-12-31-dual-uplink-lifecycle.md)。
 
